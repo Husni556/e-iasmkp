@@ -350,7 +350,7 @@ function paintBrand(b) {
 function paintUser() {
   const u = S.user; $('#uName').textContent = u.nama; $('#uRole').textContent = ROLE_LABEL[u.role] || u.role;
   $('#uAvatar').textContent = String(u.nama || '?').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
-  $('#btnQuickNC').hidden = !canTemuan();
+  $('#btnQuickNC').hidden = !canTemuan(); $('#btnCatatan').hidden = !canTemuan();
 }
 async function doLogin(e) {
   e.preventDefault(); const em = $('#lgEmail').value.trim(), pw = $('#lgPass').value, err = $('#lgErr'), btn = $('#lgBtn');
@@ -913,7 +913,7 @@ function tenggatMassal() {
 }
 function rTemuan() {
   const el = $('#page-temuan'), a = curAudit();
-  let h = '<div class="ph"><div><div class="crumb">SMKP Minerba / <b>Kepdirjen 185.K/37.04/DJB/2019</b> / Ketidaksesuaian</div><h1>Temuan Ketidaksesuaian & Rekomendasi</h1><p>' + (a ? esc(a.Nama) : 'Belum ada audit') + '</p></div><div class="actions">' + (canTemuan() && a ? '<button class="btn primary" onclick="temuanModal()"><span class="ms">add_circle</span>Catat temuan baru</button>' : '') + '</div></div>';
+  let h = '<div class="ph"><div><div class="crumb">SMKP Minerba / <b>Kepdirjen 185.K/37.04/DJB/2019</b> / Ketidaksesuaian</div><h1>Temuan Ketidaksesuaian & Rekomendasi</h1><p>' + (a ? esc(a.Nama) : 'Belum ada audit') + '</p></div><div class="actions">' + (canTemuan() && a ? '<button class="btn ghost" onclick="catatanModal()"><span class="ms">record_voice_over</span>Catatan lapangan</button><button class="btn primary" onclick="temuanModal()"><span class="ms">add_circle</span>Catat temuan baru</button>' : '') + '</div></div>';
   if (!a) { el.innerHTML = h + emptyBox('warning', 'Belum ada audit', 'Pilih atau buat audit terlebih dahulu.'); return; }
   const c = counts(a.ID), all = S.d.temuan.filter(t => t.AuditID === a.ID);
   const stat = (k, ic, cls, sub) => '<div class="card kpi"><div class="k-top"><span class="chip ' + cls + '"><span class="ms sm">' + ic + '</span>' + k + '</span></div><div class="big num">' + (c[k] || 0) + (k === 'OFI' ? '' : '<small>sub-elemen</small>') + '</div><div class="sub"><span>' + sub + '</span></div></div>';
@@ -1017,8 +1017,8 @@ function temuanModal(opt) {
   const ks = S.d.kriteria.filter(k => k.Unit && k.Aktif).sort((x, y) => x.Urutan - y.Urutan), files = [];
   const ov = openModal(mHead('Catat temuan ketidaksesuaian', 'add_task') + '<div class="m-body">' +
     '<div class="field"><label class="label">Butir kriteria SMKP *</label><select class="select" id="nwK">' + ks.map(k => '<option value="' + esc(k.Kode) + '"' + (opt.kode === k.Kode ? ' selected' : '') + '>' + esc(k.Kode) + ' — ' + esc(k.Nama.slice(0, 90)) + '</option>').join('') + '</select></div>' +
-    '<div class="grid g2"><div class="field"><label class="label">Lokasi / area</label><input class="input" id="nwL" list="dlLok2" placeholder="Contoh: Workshop Pit 3"><datalist id="dlLok2">' + lokasiOptions(a.ID).map(l => '<option value="' + esc(l) + '">').join('') + '</datalist></div><div class="field"><label class="label">Departemen auditee (PIC)</label><input class="input" id="nwD" list="dlDept2"><datalist id="dlDept2">' + deptOptions().map(l => '<option value="' + esc(l) + '">').join('') + '</datalist></div></div>' +
-    '<div class="field"><label class="label">Uraian ketidaksesuaian (fakta objektif) *</label><textarea class="textarea" id="nwU" placeholder="Kondisi yang ditemukan, data alat/dokumen…"></textarea></div>' +
+    '<div class="grid g2"><div class="field"><label class="label">Lokasi / area</label><input class="input" id="nwL" list="dlLok2" value="' + esc(opt.lokasi || '') + '" placeholder="Contoh: Workshop Pit 3"><datalist id="dlLok2">' + lokasiOptions(a.ID).map(l => '<option value="' + esc(l) + '">').join('') + '</datalist></div><div class="field"><label class="label">Departemen auditee (PIC)</label><input class="input" id="nwD" list="dlDept2"><datalist id="dlDept2">' + deptOptions().map(l => '<option value="' + esc(l) + '">').join('') + '</datalist></div></div>' +
+    '<div class="field"><label class="label">Uraian ketidaksesuaian (fakta objektif) *</label><textarea class="textarea" id="nwU" placeholder="Kondisi yang ditemukan, data alat/dokumen…">' + esc(opt.uraian || '') + '</textarea></div>' +
     '<div class="field"><label class="label">Persyaratan / acuan yang tidak dipenuhi</label><textarea class="textarea" id="nwP" placeholder="Pasal peraturan, prosedur, atau standar"></textarea></div>' +
     '<div id="nwHint" class="banner info"></div>' +
     (isR('LEAD') ? '<div class="field"><label class="label">Tetapkan kategori (opsional)</label><div class="flex wrap" id="nwKat">' + ['Kritikal', 'Mayor', 'Minor', 'OFI'].map(k => '<button type="button" class="btn sm ghost" data-k="' + k + '">' + k + '</button>').join('') + '</div></div>' : '') +
@@ -1038,6 +1038,7 @@ function temuanModal(opt) {
     save('Temuan', Object.assign({}, rec, isR('LEAD') ? { Kategori: undefined } : {}));
     if (kat && isR('LEAD')) setKategori(rec.ID, kat);
     files.forEach(f => uploadEvidence(f, { auditId: a.ID, temuanId: rec.ID, kode: k }));
+    if (typeof ctTandaiJadiTemuan === 'function') ctTandaiJadiTemuan();
     closeModal(); touch(); toast('Temuan ' + rec.Nomor + ' dicatat.', 'ok'); if (S.page !== 'temuan' && S.page !== 'checklist') go('temuan');
   };
 }
@@ -1341,6 +1342,7 @@ function wire() {
   $('#btnTheme').onclick = () => setTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
   $('#auditSel').onchange = function () { if (this.value && auditById(this.value)) pickAudit(this.value); };
   $('#btnQuickNC').onclick = () => temuanModal();
+  $('#btnCatatan').onclick = () => catatanModal();
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.token && S.d) { _lastAct = Date.now(); pollVer(); } });
   window.addEventListener('online', () => { if (S.token && S.d) pollVer(); });
 }
