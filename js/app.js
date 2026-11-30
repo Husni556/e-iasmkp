@@ -830,16 +830,24 @@ function rChecklist() {
   if (!S.d.elemen.some(e => e.Kode === S.el)) S.el = S.d.elemen[0].Kode;
   const locked = a.Status !== 'Berjalan';
   const pills = S.d.elemen.map(e => { const sk = hitungSkor(a.ID).per.find(x => x.kode === e.Kode); return '<button class="elpill' + (e.Kode === S.el ? ' on' : '') + '" data-e="' + e.Kode + '" onclick="pickEl(this.dataset.e)">' + (sk.terisi < sk.butir ? '<span class="dot"></span>' : '<span class="ms sm">check</span>') + 'Elemen ' + e.Kode + ': ' + esc(e.Nama) + '</button>'; }).join('');
-  el.innerHTML = '<div class="stick"><div class="flex between wrap"><div class="muted sm"><b>AUDIT LAPANGAN</b> › ' + esc(a.Nama) + '</div><div class="flex wrap">' + statusChip(a.Status) + '<button class="btn sm ghost" onclick="toggleEmpty()"><span class="ms sm" style="color:var(--orange)">filter_alt</span><span id="emptyBtn"></span></button>' + (isR('LEAD') && a.Status === 'Berjalan' ? '<button class="btn sm navy" onclick="setAuditStatus(\'' + esc(a.ID) + '\',\'Review\')"><span class="ms sm">lock</span><span class="hide-sm">Kunci nilai (Review)</span></button>' : '') + '</div></div><div class="ticker" id="ticker"></div><div class="elpills">' + pills + '</div></div>' +
+  el.innerHTML = '<div class="stick"><div class="flex between wrap"><div class="muted sm"><b>AUDIT LAPANGAN</b> › ' + esc(a.Nama) + '</div><div class="flex wrap">' + statusChip(a.Status) + '<button class="btn sm ghost" onclick="toggleEmpty()"><span class="ms sm" style="color:var(--orange)">filter_alt</span><span id="emptyBtn"></span></button>' + (isR('LEAD') && a.Status === 'Berjalan' ? '<button class="btn sm navy" onclick="setAuditStatus(\'' + esc(a.ID) + '\',\'Review\')"><span class="ms sm">lock</span><span class="hide-sm">Kunci nilai (Review)</span></button>' : '') + '</div></div><div class="ticker" id="ticker"></div><div class="elpills">' + pills + '</div><div class="flex" style="margin-top:8px;gap:8px"><label class="sm muted" for="subSel"><span class="ms sm">list</span> Sub-elemen</label><select class="input" id="subSel" style="flex:1;min-width:0;max-width:640px" onchange="pickSub(this.value)"></select></div></div>' +
     (locked ? '<div class="banner' + (a.Status === 'Draft' ? ' info' : '') + '" style="margin-bottom:12px"><span class="ms">' + (a.Status === 'Draft' ? 'info' : 'lock') + '</span><div><b>Nilai dalam mode baca</b><span class="sm">' + (a.Status === 'Draft' ? 'Audit masih Draft. Mulai audit dari Jadwal & Penugasan.' : 'Audit berstatus ' + esc(a.Status) + ' — nilai terkunci.') + '</span></div></div>' : (isR('AUDITOR') && !assignedEls(a.ID)['*'] && !Object.keys(assignedEls(a.ID)).length ? '<div class="banner" style="margin-bottom:12px"><span class="ms">info</span><div><b>Belum ada elemen yang ditugaskan</b><span class="sm">Minta Lead Auditor menugaskan elemen kepada Anda.</span></div></div>' : '')) +
     '<div id="clBody"></div>';
   paintCl();
+}
+function paintSubSel() {
+  const a = curAudit(), ss = $('#subSel'); if (!a || !ss) return; const nm = nmap(a.ID);
+  const ks = S.d.kriteria.filter(k => k.Elemen === S.el && k.Aktif).sort((x, y) => x.Urutan - y.Urutan), subs = ks.filter(k => k.Level === 'sub');
+  ss.innerHTML = '<option value="">Semua sub-elemen (' + subs.length + ')</option>' + subs.map(x => { const rr = x.Unit ? [x] : ks.filter(k => k.Induk === x.Kode), t = rr.filter(r => nm[r.Kode] !== undefined || isNA(a.ID, r.Kode)).length; return '<option value="' + esc(x.Kode) + '"' + (S.sub === x.Kode ? ' selected' : '') + '>' + esc(x.Kode) + ' — ' + esc(x.Nama) + ' (' + t + '/' + rr.length + ')</option>'; }).join('');
 }
 function paintCl() {
   const a = curAudit(); if (!a) return; const nm = nmap(a.ID);
   const ks = S.d.kriteria.filter(k => k.Elemen === S.el && k.Aktif).sort((x, y) => x.Urutan - y.Urutan), subs = ks.filter(k => k.Level === 'sub');
   let h = '';
+  if (S.sub && !subs.some(x => x.Kode === S.sub)) S.sub = '';
+  paintSubSel();
   subs.forEach(s => {
+    if (S.sub && s.Kode !== S.sub) return;
     const kids = ks.filter(k => k.Induk === s.Kode), rows = s.Unit ? [s] : kids, vis = S.onlyEmpty ? rows.filter(r => !isNA(a.ID, r.Kode) && nm[r.Kode] === undefined) : rows;
     if (S.onlyEmpty && !vis.length) return;
     h += '<details class="sub" id="sub-' + esc(s.Kode) + '" open><summary id="sh-' + esc(s.Kode) + '">' + subHead(s) + '<span class="ms">expand_more</span></summary>' + vis.map(r => rowHtml(r, !s.Unit)).join('') + '</details>';
@@ -852,13 +860,14 @@ function paintTicker() {
   $('#ticker').innerHTML = '<div><div class="muted sm b" style="text-transform:uppercase">Skor realisasi elemen ' + e.kode + '</div><div class="flex" style="align-items:baseline"><span class="big num">' + e.skor + '</span><span class="muted"> / ' + e.max + ' poin</span><span class="chip ' + (low ? 'maj' : 'info') + '">' + f1(e.persen) + '%</span></div><div class="muted sm">' + e.terisi + ' / ' + e.butir + ' butir terisi</div></div><div class="grow" style="max-width:420px"><div class="flex between sm muted"><span>Pencapaian elemen</span><span>Total SMKP ' + (sk.terisi < sk.butir ? 'sementara ' : '') + '<b class="num" style="color:var(--text)">' + f1(sk.total) + '%</b></span></div><div class="bar tall mt8"><i class="' + (low ? 'f-or' : 'f-navy') + '" style="width:' + Math.min(100, e.persen) + '%"></i></div></div>';
   $('#emptyBtn').textContent = S.onlyEmpty ? 'Tampilkan semua' : 'Filter belum dinilai (' + (e.butir - e.terisi) + ')';
 }
-function pickEl(k) { S.el = k; $$('.elpill').forEach(b => b.classList.toggle('on', b.dataset.e === k)); paintCl(); window.scrollTo({ top: 0 }); }
+function pickSub(k) { S.sub = k || ''; paintCl(); const e = document.getElementById('clBody'); if (e) e.scrollIntoView({ block: 'start' }); window.scrollBy(0, -170); }
+function pickEl(k) { S.el = k; S.sub = ''; $$('.elpill').forEach(b => b.classList.toggle('on', b.dataset.e === k)); paintCl(); window.scrollTo({ top: 0 }); }
 function toggleEmpty() { S.onlyEmpty = !S.onlyEmpty; paintCl(); }
 function afterScore(kode) {
   S.dirty = { checklist: false };           // halaman lain dihitung ulang saat dibuka
   const k = krMap()[kode], row = document.getElementById('row-' + kode); if (row) row.outerHTML = rowHtml(k, !!k.Induk);
   const s = krMap()[subOf(kode)], sh = document.getElementById('sh-' + subOf(kode)); if (sh && s) { sh.innerHTML = subHead(s) + '<span class="ms">expand_more</span>'; sh.parentElement.classList.toggle('low', /Mayor/.test(sh.innerHTML)); }
-  paintTicker(); renderNav(); $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.pg === S.page));
+  paintSubSel(); paintTicker(); renderNav(); $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.pg === S.page));
   const pill = $('.elpill.on'); const sk = hitungSkor(S.audit).per.find(x => x.kode === S.el); if (pill && sk) pill.firstElementChild.outerHTML = sk.terisi < sk.butir ? '<span class="dot"></span>' : '<span class="ms sm">check</span>';
 }
 function setScore(kode, v) {
