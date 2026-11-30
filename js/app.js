@@ -1015,7 +1015,7 @@ function ubahKriteria(id) {
     '<div class="m-foot"><button class="btn ghost" id="ukBatal">Batal</button></div>', { wide: true });
   const paint = () => {
     const e = $('#ukE').value, q = $('#ukQ').value.trim().toLowerCase();
-    const list = ks.filter(k => (!e || rootOf(k.Kode) === e) && (!q || (k.Kode + ' ' + k.Nama).toLowerCase().indexOf(q) > -1 || String(k.Rubrik || '').toLowerCase().indexOf(q) > -1)).slice(0, 60);
+    const list = ks.filter(k => (!e || rootOf(k.Kode) === e) && (!q || (k.Kode + ' ' + k.Nama).toLowerCase().indexOf(q) > -1 || String(k.Rubrik || '').toLowerCase().indexOf(q) > -1));
     $('#ukL').innerHTML = list.length ? list.map(k => '<button type="button" class="btn ghost" style="text-align:left;white-space:normal;justify-content:flex-start;width:100%' + (k.Kode === t.Kode ? ';opacity:.5' : '') + '" data-k="' + esc(k.Kode) + '"' + (k.Kode === t.Kode ? ' disabled' : '') + '><b>' + esc(k.Kode) + '</b>&nbsp;— ' + esc(k.Nama) + '</button>').join('') : '<div class="sm muted">Tidak ada butir yang cocok.</div>';
     $$('#ukL button[data-k]', ov).forEach(b => b.onclick = () => ubahKriteriaSimpan(id, b.dataset.k));
   };
