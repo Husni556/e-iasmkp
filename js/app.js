@@ -150,8 +150,14 @@ function persenSub(aid) {
   Object.keys(m).forEach(s => m[s].persen = m[s].mx ? m[s].sk / m[s].mx * 100 : 0);
   return m;
 }
+function kataKritikal(t) {
+  const norm = x => String(x || '').toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const daftar = String(P('KATA_KRITIKAL') || 'golden rule,aturan baku').split(/[,;\n]/).map(norm).filter(Boolean), teks = norm((t.Uraian || '') + ' ' + (t.Persyaratan || ''));
+  return daftar.find(k => teks.indexOf(k) > -1) || '';
+}
 function usulKategori(t) {
   const a = auditById(t.AuditID); if (!a) return { kategori: 'Minor', alasan: '' };
+  const kk = kataKritikal(t); if (kk) return { kategori: 'Kritikal', alasan: 'Uraian/acuan memuat "' + kk + '" — tidak sesuai golden rule / aturan baku perusahaan (potensi fatality)' };
   const sp = persenSub(a.ID), s = subOf(t.Kode), info = sp[s];
   const aS = Number(P('AMBANG_MAYOR_SKOR') || 50), aL = Number(P('AMBANG_MAYOR_LOKASI') || 30);
   if (info && info.terisi > 0 && info.persen < aS) return { kategori: 'Mayor', alasan: 'Skor sub-elemen ' + s + ' = ' + f0(info.persen) + '% (< ' + aS + '%)' };
@@ -788,6 +794,27 @@ function temuanButirHtml(aid, kode) {
   const ts = S.d.temuan.filter(t => t.AuditID === aid && t.Kode === kode); if (!ts.length) return '';
   return '<div class="detail" style="margin-top:10px;background:var(--soft)"><div class="sm b" style="margin-bottom:6px"><span class="ms sm">warning</span> ' + ts.length + ' temuan pada butir ini</div>' + ts.map(t => '<div class="click" style="padding:6px 0;border-top:1px solid var(--line,#e3e7f0);cursor:pointer" data-id="' + esc(t.ID) + '" onclick="openTemuan(this.dataset.id)"><div class="flex wrap"><span class="chip ' + (KAT[t.Kategori] || 'mute') + '">' + esc(t.Kategori || 'Draft') + '</span><b class="sm">' + esc(t.Nomor) + '</b><span class="sm muted">' + esc(nLok(t.Lokasi) || 'lokasi belum diisi') + (t.Departemen ? ' · ' + esc(t.Departemen) : '') + '</span></div><div class="sm" style="margin-top:2px">' + esc(String(t.Uraian || '').slice(0, 160)) + (String(t.Uraian || '').length > 160 ? '…' : '') + '</div></div>').join('') + '</div>';
 }
+/** Saran batas skor dari temuan pada butir (saran saja; keputusan akhir tetap Auditor/Lead).
+ *  Kritikal & Mayor -> maks setengah nilai maksimum (Kritikal bukan berarti 0: itu penanda potensi fatality) | Minor -> maks (nilai maks - 1). OFI tidak memengaruhi. */
+function saranSkor(aid, k) {
+  const ts = S.d.temuan.filter(t => t.AuditID === aid && t.Kode === k.Kode).map(t => ({ t, kat: t.Kategori || t.KategoriUsulan || 'Minor' })).filter(x => x.kat !== 'OFI');
+  if (!ts.length) return null; const mx = Number(k.NilaiMaks) || 0, n = c => ts.filter(x => x.kat === c).length;
+  let cap, why;
+  if (n('Kritikal')) { cap = Math.floor(mx / 2); why = n('Kritikal') + ' temuan Kritikal (potensi fatality; skor tidak otomatis 0, tetapkan sesuai rubrik)' + (n('Mayor') ? ' + ' + n('Mayor') + ' Mayor' : ''); }
+  else if (n('Mayor')) { cap = Math.floor(mx / 2); why = n('Mayor') + ' temuan Mayor'; }
+  else { cap = Math.max(0, mx - 1); why = n('Minor') + ' temuan Minor'; }
+  const draft = ts.some(x => !x.t.Kategori);
+  return { cap, why: why + (draft ? ' (kategori masih usulan sistem)' : '') };
+}
+function saranSkorHtml(k, val, can) {
+  const a = curAudit(), sr = saranSkor(a.ID, k); if (!sr) return '';
+  const btn = (txt) => can ? ' <button class="btn sm ghost" data-k="' + esc(k.Kode) + '" data-v="' + sr.cap + '" onclick="setScore(this.dataset.k,this.dataset.v)">' + txt + '</button>' : '';
+  let cls = 'info', ic = 'lightbulb', msg;
+  if (val === '') msg = '<b>Saran skor: maks ' + sr.cap + '</b> — ' + esc(sr.why) + '.' + btn('Terapkan ' + sr.cap);
+  else if (val > sr.cap) { cls = 'warn'; ic = 'warning'; msg = '<b>Nilai ' + val + ' melebihi saran (maks ' + sr.cap + ')</b> — ' + esc(sr.why) + '.' + btn('Turunkan ke ' + sr.cap); }
+  else return '<div class="muted sm" style="margin-top:8px"><span class="ms sm">check_circle</span> Nilai ' + val + ' sesuai saran (maks ' + sr.cap + ') — ' + esc(sr.why) + '.</div>';
+  return '<div class="banner ' + cls + '" style="margin-top:10px"><span class="ms">' + ic + '</span><div><span class="sm">' + msg + '</span><span class="sm muted" style="display:block">Saran saja. Skor akhir ditetapkan Auditor / Lead Auditor.</span></div></div>';
+}
 function rowHtml(k, child) {
   const a = curAudit(), v = nilaiOf(a.ID)[k.Kode], val = v && v.n !== '' && v.n !== undefined ? v.n : '', can = canScore(a.ID, k.Kode), open = S.openRows[k.Kode];
   const rub0 = parseRubrik(k.Rubrik), nA = isNA(a.ID, k.Kode), nAl = v && v.al ? v.al : '';
@@ -800,6 +827,7 @@ function rowHtml(k, child) {
   return '<div class="crit-row' + (child ? ' child' : '') + (val !== '' ? ' done' : '') + '" id="row-' + esc(k.Kode) + '"><div class="crit-top"><div class="grow"><span class="crit-code">' + esc(k.Kode) + '</span> <span class="chip mute">Maks ' + k.NilaiMaks + '</span><div class="crit-name">' + esc(k.Nama) + '</div></div>' +
     '<div class="flex"><label class="sm muted" for="in-' + esc(k.Kode) + '">Nilai audit</label><input class="input num" id="in-' + esc(k.Kode) + '" style="width:72px;text-align:center;font-weight:700" type="number" inputmode="numeric" min="0" max="' + k.NilaiMaks + '" step="1" value="' + val + '" data-k="' + esc(k.Kode) + '" onchange="typeScore(this)"' + (can ? '' : ' disabled') + ' placeholder="–"></div></div>' + seg +
     rubDet(k, rub, val, can) +
+    saranSkorHtml(k, val, can) +
     temuanButirHtml(a.ID, k.Kode) +
     '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn sm ghost" data-k="' + esc(k.Kode) + '" onclick="toggleRow(this.dataset.k)"><span class="ms sm">' + (open ? 'expand_less' : 'edit_note') + '</span>Catatan & bukti' + (note || evidenceOf({ auditId: a.ID, kode: k.Kode }).length ? ' •' : '') + '</button>' +
     (can && val !== '' ? '<button class="btn sm ghost" data-k="' + esc(k.Kode) + '" onclick="resetScore(this.dataset.k)" title="Kembalikan ke belum dinilai"><span class="ms sm">backspace</span>Kosongkan nilai</button>' : '') +
@@ -983,7 +1011,7 @@ function openTemuan(id) {
   const t = S.d.temuan.find(x => x.ID === id); if (!t) return;
   const ro = !canEditT(t), us = usulKategori(t), a = auditById(t.AuditID), locked = a && a.Status === 'Disetujui';
   let kat = '';
-  if (isR('LEAD') && !locked) kat = '<div class="card flat" style="background:var(--soft)"><div class="sec-t">Penetapan kategori (Lead Auditor)</div><div class="muted sm">Usulan sistem: <b style="color:var(--text)">' + esc(us.kategori) + '</b> — ' + esc(us.alasan) + '. Kritikal dipilih manual (potensi fatality).</div><div class="flex wrap mt8" style="margin-top:8px">' + ['Kritikal', 'Mayor', 'Minor', 'OFI'].map(k => '<button class="btn sm ' + (t.Kategori === k ? KAT[k] === 'crit' ? 'danger' : KAT[k] === 'maj' ? 'orange' : 'primary' : 'ghost') + '" data-id="' + esc(id) + '" data-k="' + k + '" onclick="setKategori(this.dataset.id,this.dataset.k)">' + k + '</button>').join('') + '</div></div>';
+  if (isR('LEAD') && !locked) kat = '<div class="card flat" style="background:var(--soft)"><div class="sec-t">Penetapan kategori (Lead Auditor)</div><div class="muted sm">Usulan sistem: <b style="color:var(--text)">' + esc(us.kategori) + '</b> — ' + esc(us.alasan) + '. Kritikal (potensi fatality) diusulkan hanya bila uraian memuat golden rule / aturan baku; penetapan akhir oleh Lead Auditor.</div><div class="flex wrap mt8" style="margin-top:8px">' + ['Kritikal', 'Mayor', 'Minor', 'OFI'].map(k => '<button class="btn sm ' + (t.Kategori === k ? KAT[k] === 'crit' ? 'danger' : KAT[k] === 'maj' ? 'orange' : 'primary' : 'ghost') + '" data-id="' + esc(id) + '" data-k="' + k + '" onclick="setKategori(this.dataset.id,this.dataset.k)">' + k + '</button>').join('') + '</div></div>';
   else kat = '<div class="flex wrap">' + katChip(t.Kategori, t.KategoriUsulan) + temuanStatusChip(t) + '</div>';
   const pica = S.d.pica.filter(p => p.TemuanID === id);
   const html = '<div class="m-head"><h3 class="flex"><span class="chip ' + (KAT[t.Kategori] || '') + '">' + esc(t.Kategori || 'Draft') + '</span>' + esc(t.Nomor) + '</h3><button class="iconbtn" onclick="closeModal()" aria-label="Tutup"><span class="ms">close</span></button></div><div class="m-body">' +
