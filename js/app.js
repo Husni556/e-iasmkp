@@ -987,7 +987,7 @@ function openTemuan(id) {
   else kat = '<div class="flex wrap">' + katChip(t.Kategori, t.KategoriUsulan) + temuanStatusChip(t) + '</div>';
   const pica = S.d.pica.filter(p => p.TemuanID === id);
   const html = '<div class="m-head"><h3 class="flex"><span class="chip ' + (KAT[t.Kategori] || '') + '">' + esc(t.Kategori || 'Draft') + '</span>' + esc(t.Nomor) + '</h3><button class="iconbtn" onclick="closeModal()" aria-label="Tutup"><span class="ms">close</span></button></div><div class="m-body">' +
-    '<div class="card flat" style="background:var(--soft)"><div class="sec-t">Kriteria SMKP · Elemen ' + esc(rootOf(t.Kode)) + '</div><div class="b"><span style="color:var(--blue)">' + esc(t.Kode) + '</span> — ' + esc(kriNama(t.Kode)) + '</div><div class="muted sm mt8">Temuan ' + fmtD(t.TglTemuan) + ' · oleh ' + esc(t.Oleh) + (t.Kategori && t.Kategori !== 'OFI' ? (t.Tenggat ? ' · tenggat ' + fmtD(t.Tenggat) : ' · <b style="color:var(--crit)">tenggat belum ditetapkan</b>') : '') + '</div></div>' + kat + temuanForm(t, ro) +
+    '<div class="card flat" style="background:var(--soft)"><div class="sec-t">Kriteria SMKP · Elemen ' + esc(rootOf(t.Kode)) + '</div><div class="b"><span style="color:var(--blue)">' + esc(t.Kode) + '</span> — ' + esc(kriNama(t.Kode)) + '</div>' + (!ro ? '<button class="btn sm ghost" style="margin-top:8px" data-id="' + esc(id) + '" onclick="ubahKriteria(this.dataset.id)"><span class="ms sm">swap_horiz</span>Ubah kriteria / elemen</button>' : '') + '<div class="muted sm mt8">Temuan ' + fmtD(t.TglTemuan) + ' · oleh ' + esc(t.Oleh) + (t.Kategori && t.Kategori !== 'OFI' ? (t.Tenggat ? ' · tenggat ' + fmtD(t.Tenggat) : ' · <b style="color:var(--crit)">tenggat belum ditetapkan</b>') : '') + '</div></div>' + kat + temuanForm(t, ro) +
     '<div><div class="sec-t">Bukti visual lapangan</div>' + evidenceHtml({ auditId: t.AuditID, temuanId: id, kode: t.Kode }, !ro || isR('LEAD', 'AUDITOR')) + '</div>' +
     (t.Kategori !== 'OFI' ? '<div><div class="flex between"><div class="sec-t" style="margin:0">Tindak lanjut (PICA)</div>' + picaAddBtn(t) + '</div><div class="rowlist mt8" style="margin-top:8px">' + (pica.length ? pica.map(p => picaRowHtml(p, t)).join('') : '<div class="muted sm">Belum ada tindakan koreksi/korektif.</div>') + '</div></div>' : '') +
     (!locked && ((isR('LEAD')) || (isR('AUDITOR') && t.Status === 'Draft' && lc(t.Oleh) === lc(S.user.email))) ? '<div class="flex" style="justify-content:flex-end"><button class="btn sm ghost" style="color:var(--crit)" data-id="' + esc(id) + '" onclick="delTemuan(this.dataset.id)"><span class="ms sm">delete</span>Hapus temuan</button></div>' : '') + '</div>';
@@ -1002,6 +1002,35 @@ function akarBlok(t) {
     '<div class="muted sm" style="margin-top:8px">Tindakan pencegahan berulang sebaiknya menyasar akar masalah ini.</div></div>';
 }
 function akarBackfill(t) { if (!t || !canEditT(t) || String(t.AkarMasalah || '').trim()) return; const v = akarAuto(t); if (!v) return; t.AkarMasalah = v; save('Temuan', { ID: t.ID, AuditID: t.AuditID, AkarMasalah: v }); }
+/** Pindahkan temuan ke butir kriteria lain (mis. salah pilih elemen saat mencatat). */
+function ubahKriteria(id) {
+  const t = S.d.temuan.find(x => x.ID === id); if (!t || !canEditT(t)) { toast('Anda tidak dapat mengubah temuan ini.', 'warn'); return; }
+  const ks = S.d.kriteria.filter(k => k.Unit && k.Aktif).sort((x, y) => x.Urutan - y.Urutan);
+  const els = S.d.elemen.map(e => '<option value="' + esc(e.Kode) + '">Elemen ' + esc(e.Kode) + ': ' + esc(e.Nama) + '</option>').join('');
+  const ov = openModal(mHead('Ubah kriteria temuan ' + esc(t.Nomor), 'swap_horiz') + '<div class="m-body">' +
+    '<div class="sm muted">Saat ini: <b style="color:var(--blue)">' + esc(t.Kode) + '</b> — ' + esc(kriNama(t.Kode)) + '</div>' +
+    '<div class="grid g2"><div class="field"><label class="label">Elemen</label><select class="select" id="ukE"><option value="">Semua elemen</option>' + els + '</select></div>' +
+    '<div class="field"><label class="label">Cari butir</label><input class="input" id="ukQ" placeholder="Kode, nama, atau kata dalam rubrik"></div></div>' +
+    '<div id="ukL" style="max-height:50vh;overflow:auto;display:grid;gap:6px"></div></div>' +
+    '<div class="m-foot"><button class="btn ghost" id="ukBatal">Batal</button></div>', { wide: true });
+  const paint = () => {
+    const e = $('#ukE').value, q = $('#ukQ').value.trim().toLowerCase();
+    const list = ks.filter(k => (!e || rootOf(k.Kode) === e) && (!q || (k.Kode + ' ' + k.Nama).toLowerCase().indexOf(q) > -1 || String(k.Rubrik || '').toLowerCase().indexOf(q) > -1)).slice(0, 60);
+    $('#ukL').innerHTML = list.length ? list.map(k => '<button type="button" class="btn ghost" style="text-align:left;white-space:normal;justify-content:flex-start;width:100%' + (k.Kode === t.Kode ? ';opacity:.5' : '') + '" data-k="' + esc(k.Kode) + '"' + (k.Kode === t.Kode ? ' disabled' : '') + '><b>' + esc(k.Kode) + '</b>&nbsp;— ' + esc(k.Nama) + '</button>').join('') : '<div class="sm muted">Tidak ada butir yang cocok.</div>';
+    $$('#ukL button[data-k]', ov).forEach(b => b.onclick = () => ubahKriteriaSimpan(id, b.dataset.k));
+  };
+  $('#ukE').onchange = paint; $('#ukQ').oninput = debounce(paint, 120); $('#ukBatal').onclick = () => openTemuan(id); paint();
+}
+async function ubahKriteriaSimpan(id, kode) {
+  const t = S.d.temuan.find(x => x.ID === id); if (!t || !canEditT(t) || t.Kode === kode) return;
+  if (!(await confirmBox('Ubah kriteria', 'Temuan ' + t.Nomor + ' dipindah dari ' + t.Kode + ' ke ' + kode + ' — ' + kriNama(kode) + '. Usulan kategori dihitung ulang.', 'Ubah', 'warn'))) { ubahKriteria(id); return; }
+  const lama = t.Kode, r = { ID: id, AuditID: t.AuditID, Kode: kode };
+  const ps = String(t.Persyaratan || '').trim();
+  if (!ps || ps === 'Elemen ' + lama) r.Persyaratan = 'Elemen ' + kode;   // acuan otomatis ikut; teks manual tidak disentuh
+  save('Temuan', r); Object.assign(t, r); t.KategoriUsulan = usulKategori(t).kategori;
+  S.dirty = {}; S.dirty.temuan = true; if (S.page === 'temuan') paintTemuanList();
+  toast('Kriteria temuan diubah ke ' + kode + '.', 'ok'); openTemuan(id);
+}
 function refreshDrawer() { if (S.drawer && $('#ovl')) { const sc = $('#ovl .drawer').scrollTop; openTemuan(S.drawer); const d = $('#ovl .drawer'); if (d) d.scrollTop = sc; } }
 function whyTambah(btn) { const h = document.querySelector('[data-extra][hidden]'); if (h) { h.hidden = false; const i = h.querySelector('input'); if (i) i.focus(); } if (!document.querySelector('[data-extra][hidden]')) btn.hidden = true; }
 function akarLive() { const ta = document.querySelector('[data-f="AkarMasalah"]'); if (!ta || ta.dataset.auto !== '1') return; const w = [...document.querySelectorAll('input[data-f^="Why"]')].map(i => i.value.trim()).filter(Boolean); ta.value = w.length ? w[w.length - 1] : ''; }
