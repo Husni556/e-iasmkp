@@ -24,14 +24,18 @@ function ctMulaiDikte(onUpdate, onStop) {
   let rec;
   try { rec = new SR(); } catch (e) { onStop('Dikte suara tidak bisa dimulai: ' + e.message); return null; }
   rec.lang = 'id-ID'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
-  let final = '';
   rec.onresult = e => {
-    let interim = '';
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      const t = e.results[i][0].transcript;
-      if (e.results[i].isFinal) final += t.trim() + ' '; else interim += t;
+    // Android Chrome mengirim hasil kumulatif (tiap potongan memuat potongan sebelumnya) -> gabungkan tanpa dobel
+    const segs = [];
+    for (let i = 0; i < e.results.length; i++) {
+      const t = String(e.results[i][0].transcript || '').trim(); if (!t) continue;
+      const prev = segs.length ? segs[segs.length - 1] : '';
+      const tl = t.toLowerCase(), pl = prev.toLowerCase();
+      if (prev && tl.indexOf(pl) === 0) segs[segs.length - 1] = t;       // kumulatif: ganti dengan yang lebih panjang
+      else if (prev && pl.indexOf(tl) === 0) { /* potongan awal yang sudah tercakup: abaikan */ }
+      else segs.push(t);
     }
-    onUpdate(final, interim);
+    onUpdate(segs.join(' '), '');
   };
   rec.onerror = e => {
     const pesan = { 'not-allowed': 'Izin mikrofon ditolak. Aktifkan izin mikrofon untuk situs ini.', 'no-speech': 'Tidak ada suara terdeteksi.', 'network': 'Dikte butuh koneksi internet.', 'audio-capture': 'Mikrofon tidak terbaca.' };
@@ -70,12 +74,22 @@ function catatanModal(opt) {
     const nama = q ? ks.filter(k => (k.Kode + ' ' + k.Nama).toLowerCase().indexOf(q) > -1) : [];
     const rub = q ? ks.filter(k => nama.indexOf(k) === -1 && String(k.Rubrik || '').toLowerCase().indexOf(q) > -1) : [];
     const cocok = nama.concat(rub).slice(0, 8);
-    $('#ctHasil').innerHTML = cocok.map(k => '<button type="button" class="btn sm ghost" data-kode="' + esc(k.Kode) + '">' + esc(k.Kode) + '</button>').join('');
+    $('#ctHasil').innerHTML = cocok.map(k => '<button type="button" class="btn sm ghost" style="text-align:left;white-space:normal;width:100%;justify-content:flex-start" data-kode="' + esc(k.Kode) + '"><b>' + esc(k.Kode) + '</b>&nbsp;— ' + esc(k.Nama) + '</button>').join('');
     $$('#ctHasil button', ov).forEach(b => b.onclick = () => {
-      CT_BUTIR = b.dataset.kode; $('#ctPilih').textContent = 'Dipilih: ' + (butirTxt(CT_BUTIR) || CT_BUTIR);
+      pilihButir(b.dataset.kode);
       $('#ctCari').value = ''; $('#ctHasil').innerHTML = ''; $('#ctT').focus();
     });
   };
+  const pilihButir = kode => {
+    CT_BUTIR = kode || null;
+    const k = CT_BUTIR ? krMap()[CT_BUTIR] : null;
+    if (!k) { $('#ctPilih').innerHTML = 'Belum ada butir dipilih (opsional)'; return; }
+    const rub = parseRubrik(k.Rubrik), ids = Object.keys(rub).sort();
+    $('#ctPilih').innerHTML = '<div class="flex" style="gap:6px;align-items:flex-start;justify-content:space-between"><div>Dipilih: <b>' + esc(k.Kode) + '</b> — ' + esc(k.Nama) + '</div><button type="button" class="btn sm ghost" id="ctLepas"><span class="ms sm">close</span>Lepas</button></div>' +
+      (ids.length ? '<details class="rub-d" open style="margin-top:6px"><summary><span class="ms sm">rule</span> Rubrik penilaian 0–' + ids[ids.length - 1] + '</summary><div class="rub">' + ids.map(i => '<div class="rub-i"><b>Nilai ' + i + '</b><span>' + esc(rub[i]) + '</span></div>').join('') + '</div></details>' : '');
+    $('#ctLepas').onclick = () => pilihButir(null);
+  };
+  if (CT_BUTIR) pilihButir(CT_BUTIR);
   $('#ctCari').oninput = debounce(hasil, 120);
 
   /* dikte */
@@ -96,15 +110,26 @@ function catatanModal(opt) {
     if (!rec) stopMic();
   };
 
+  let editId = null;
+  const keluarEdit = () => { editId = null; $('#ctSimpan').innerHTML = '<span class="ms">save</span>Simpan catatan'; };
   $('#ctSimpan').onclick = () => {
     stopMic();
     const teks = $('#ctT').value.trim(); if (!teks) { toast('Catatan masih kosong.', 'err'); return; }
     const lokasi = $('#ctL').value.trim();
-    const list = ctLoad();
-    list.push({ id: uid(), auditId: a.ID, waktu: nowIso(), lokasi, kode: CT_BUTIR || '', teks, jadiTemuan: false });
+    let list = ctLoad();
+    if (editId) list = list.map(n => n.id === editId ? Object.assign({}, n, { lokasi, kode: CT_BUTIR || '', teks, diubah: nowIso() }) : n);
+    else list.push({ id: uid(), auditId: a.ID, waktu: nowIso(), lokasi, kode: CT_BUTIR || '', teks, jadiTemuan: false });
     if (!ctSave(list)) return;
-    CT_BUTIR = null; $('#ctT').value = ''; setStatus('Catatan tersimpan.');
+    const wasEdit = !!editId; keluarEdit();
+    pilihButir(null); $('#ctT').value = ''; setStatus(wasEdit ? 'Perubahan tersimpan.' : 'Catatan tersimpan.');
     ctRenderDaftar(a.ID);
+  };
+  ov._ubah = id => {
+    const n = ctLoad().find(x => x.id === id); if (!n) return;
+    stopMic(); editId = id;
+    $('#ctL').value = n.lokasi || ''; $('#ctT').value = n.teks || ''; pilihButir(n.kode || null);
+    $('#ctSimpan').innerHTML = '<span class="ms">save</span>Simpan perubahan';
+    setStatus('Mengubah catatan. Tekan "Simpan perubahan".'); $('#ctT').scrollIntoView({ block: 'center' }); $('#ctT').focus();
   };
 
   $('#ctPdf').onclick = () => ctCetakPdf(a);
@@ -121,8 +146,9 @@ function ctRenderDaftar(aid) {
     return '<div class="card" style="padding:10px;margin-bottom:8px">' +
       '<div class="sm">' + esc(ctWaktu(n.waktu)) + (n.lokasi ? ' · ' + esc(n.lokasi) : '') + (k ? ' · <b>' + esc(k.Kode) + '</b>' : '') + (n.jadiTemuan ? ' · <span class="chip ok">sudah jadi temuan</span>' : '') + '</div>' +
       '<div style="margin:6px 0;white-space:pre-wrap">' + esc(n.teks) + '</div>' +
-      '<div class="flex wrap" style="gap:6px"><button class="btn sm warn" data-jadi="' + esc(n.id) + '"><span class="ms sm">warning</span>Jadikan temuan</button><button class="btn sm ghost" data-hapus="' + esc(n.id) + '"><span class="ms sm">delete</span>Hapus</button></div></div>';
+      '<div class="flex wrap" style="gap:6px"><button class="btn sm warn" data-jadi="' + esc(n.id) + '"><span class="ms sm">warning</span>Jadikan temuan</button><button class="btn sm ghost" data-ubah="' + esc(n.id) + '"><span class="ms sm">edit</span>Ubah</button><button class="btn sm ghost" data-hapus="' + esc(n.id) + '"><span class="ms sm">delete</span>Hapus</button></div></div>';
   }).join('');
+  $$('#ctDaftar [data-ubah]').forEach(b => b.onclick = () => { const o = document.getElementById('ovl'); if (o && o._ubah) o._ubah(b.dataset.ubah); });
   $$('#ctDaftar [data-jadi]').forEach(b => b.onclick = () => ctJadikanTemuan(b.dataset.jadi));
   $$('#ctDaftar [data-hapus]').forEach(b => b.onclick = async () => {
     if (!(await confirmBox('Hapus catatan', 'Catatan ini akan dihapus dari perangkat ini.', 'Hapus', 'crit'))) return;
