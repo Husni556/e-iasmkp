@@ -802,6 +802,7 @@ function rowHtml(k, child) {
     rubDet(k, rub, val, can) +
     temuanButirHtml(a.ID, k.Kode) +
     '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn sm ghost" data-k="' + esc(k.Kode) + '" onclick="toggleRow(this.dataset.k)"><span class="ms sm">' + (open ? 'expand_less' : 'edit_note') + '</span>Catatan & bukti' + (note || evidenceOf({ auditId: a.ID, kode: k.Kode }).length ? ' •' : '') + '</button>' +
+    (can && val !== '' ? '<button class="btn sm ghost" data-k="' + esc(k.Kode) + '" onclick="resetScore(this.dataset.k)" title="Kembalikan ke belum dinilai"><span class="ms sm">backspace</span>Kosongkan nilai</button>' : '') +
     (can ? '<button class="btn sm ghost" data-k="' + esc(k.Kode) + '" onclick="naModal(this.dataset.k,true)" title="Butir tidak berlaku pada objek audit ini"><span class="ms sm">block</span>Tandai N/A</button>' : '') +
     (canTemuan() && a.Status !== 'Disetujui' ? '<button class="btn sm warn" data-k="' + esc(k.Kode) + '" onclick="temuanModal({kode:this.dataset.k})"><span class="ms sm">warning</span>Buat temuan</button>' : '') + (v && v.s ? '<span class="chip ok"><span class="ms sm">check</span>Selesai diperiksa</span>' : '') + '</div>' +
     (open ? '<div class="detail"><label class="label" for="nt-' + esc(k.Kode) + '">Catatan lapangan & fakta temuan</label><textarea class="textarea" id="nt-' + esc(k.Kode) + '" data-k="' + esc(k.Kode) + '" onchange="saveNote(this)"' + (can ? '' : ' disabled') + ' placeholder="Identitas sarana, nomor lambung, personel yang diwawancara…">' + esc(note) + '</textarea><div class="label mt8" style="margin-top:10px">Bukti objektif</div>' + evidenceHtml({ auditId: a.ID, kode: k.Kode }, can || isR('LEAD', 'AUDITOR')) +
@@ -867,6 +868,14 @@ function setScore(kode, v) {
   save('Penilaian', { ID: a.ID + '|' + kode, AuditID: a.ID, Kode: kode, Nilai: v, Catatan: cur.c || '', Selesai: cur.s || 0, NA: 0, AlasanNA: '' });
   afterScore(kode);
   const sp = persenSub(a.ID)[subOf(kode)]; if (sp && sp.persen < Number(P('AMBANG_MAYOR_SKOR') || 50) && sp.terisi > 0 && v < k.NilaiMaks) toast('Sub-elemen ' + subOf(kode) + ' kini ' + f0(sp.persen) + '% (< 50%) — pertimbangkan temuan Mayor.', 'warn', 4200);
+}
+/** Kembalikan butir ke 'belum dinilai' (mis. salah klik). Catatan & bukti tetap; tanda selesai dilepas. */
+function resetScore(kode) {
+  const a = curAudit(); if (!canScore(a.ID, kode)) { toast('Anda tidak dapat mengubah nilai ini (status audit/penugasan).', 'warn'); return; }
+  const cur = nilaiOf(a.ID)[kode]; if (!cur || cur.n === '' || cur.n === undefined) return;
+  const lama = cur.n;
+  save('Penilaian', { ID: a.ID + '|' + kode, AuditID: a.ID, Kode: kode, Nilai: '', Catatan: cur.c || '', Selesai: 0, NA: 0, AlasanNA: '' });
+  afterScore(kode); toast('Butir ' + kode + ' dikembalikan ke belum dinilai (nilai sebelumnya ' + lama + ').', 'ok');
 }
 function typeScore(inp) {
   const kode = inp.dataset.k, a = curAudit(), k = krMap()[kode];
