@@ -114,6 +114,15 @@ function dialog(title, body, okLabel, okClass) {
 const confirmBox = (title, msg, ok, cls) => dialog(title, '<div>' + msg + '</div>', ok, cls);
 
 /* --------------------- Indeks & data turunan (lokal) --------------------- */
+/** v2.7.0 — Nomor tampil: NC-KRT/MYR/MNR-nn bila kategori sudah ditetapkan (satu nomor per sub-elemen+kategori), selain itu nomor lama HP-nnn.
+ *  Dihitung (js/nc.js), tidak disimpan; temuan terkunci saat audit Review/Disetujui sehingga nomor stabil setelahnya. */
+let _ncMemo = { aid: '', sig: '', map: {} };
+function ncGrupAudit(aid) {
+  const L = S.d.temuan.filter(t => t.AuditID === aid), sig = L.map(t => t.Kode + ':' + t.Kategori).join(',');
+  if (_ncMemo.aid !== aid || _ncMemo.sig !== sig) _ncMemo = { aid: aid, sig: sig, map: NC.grup(L) };
+  return _ncMemo.map;
+}
+function nomorT(t) { return (t && t.Kode && ncGrupAudit(t.AuditID)[NC.sub(t.Kode) + '|' + t.Kategori]) || (t && t.Nomor) || ''; }
 function krMap() { if (!S._kr) { S._kr = {}; S.d.kriteria.forEach(k => S._kr[k.Kode] = k); } return S._kr; }
 function elMap() { const m = {}; S.d.elemen.forEach(e => m[e.Kode] = e); return m; }
 const rootOf = kode => String(kode).split('.')[0];
@@ -614,7 +623,7 @@ function rDashboard() {
   // Aktivitas
   let acts = [];
   if (S.d.logs && S.d.logs.length) acts = S.d.logs.slice(0, 7).map(l => ({ ic: 'history', t: esc(l.Aksi.replace(/_/g, ' ')), s: esc(l.Email) + ' · ' + esc(l.Objek), ts: l.TS }));
-  else acts = S.d.temuan.filter(t => t.AuditID === a.ID).sort((x, y) => String(y.TS).localeCompare(String(x.TS))).slice(0, 6).map(t => ({ ic: 'warning', t: esc(t.Nomor) + ' · ' + esc(t.Kategori || 'Draft'), s: esc(String(t.Uraian).slice(0, 80)), ts: t.TS }));
+  else acts = S.d.temuan.filter(t => t.AuditID === a.ID).sort((x, y) => String(y.TS).localeCompare(String(x.TS))).slice(0, 6).map(t => ({ ic: 'warning', t: esc(nomorT(t)) + ' · ' + esc(t.Kategori || 'Draft'), s: esc(String(t.Uraian).slice(0, 80)), ts: t.TS }));
   h += '<div class="card"><div class="card-h"><h3 class="flex"><span class="ms" style="color:var(--blue)">history</span>Aktivitas Terbaru</h3></div><div class="rowlist">' + (acts.length ? acts.map(x => '<div class="act"><span class="ico"><span class="ms sm">' + x.ic + '</span></span><div class="grow"><div class="b sm">' + x.t + '</div><div class="muted sm clamp2">' + x.s + '</div><div class="muted" style="font-size:11px">' + fmtDT(x.ts) + '</div></div></div>').join('') : '<div class="empty" style="padding:16px">Belum ada aktivitas.</div>') + '</div>' +
     '<div class="sec-t mt16" style="margin-top:16px">Aksi cepat</div><div class="rowlist">' +
     (canTemuan() ? '<button class="btn primary block" onclick="go(\'checklist\')"><span class="ms">play_circle</span>Lanjutkan checklist</button><button class="btn warn block" onclick="temuanModal()"><span class="ms">add_alert</span>Catat temuan ketidaksesuaian</button>' : '') +
@@ -635,7 +644,7 @@ async function downloadFormulir() {
     const pica = S.d.temuan.filter(t => t.AuditID === a.ID && t.Kategori && t.Kategori !== 'OFI' && t.Status !== 'Draft').map(t => {
       const ps = S.d.pica.filter(p => p.TemuanID === t.ID), j = f => ps.map(p => p[f]).filter(Boolean).join('\n');
       const tg = ps.map(p => p.Target).filter(Boolean).sort().pop() || '';
-      return { nomor: t.Nomor || ('HP ' + t.Kode), uraian: t.Uraian, akar: t.AkarMasalah, koreksi: j('Koreksi') + (ps.some(p => p.Korektif) ? '\n' + j('Korektif') : ''), pic: ps.map(p => p.PIC).filter(Boolean).filter((v, i, r) => r.indexOf(v) === i).join('\n'), target: String(tg).slice(0, 10), status: t.Status === 'Closed' ? 'Closed' : 'Open' };
+      return { nomor: nomorT(t) || ('HP ' + t.Kode), uraian: t.Uraian, akar: t.AkarMasalah, koreksi: j('Koreksi') + (ps.some(p => p.Korektif) ? '\n' + j('Korektif') : ''), pic: ps.map(p => p.PIC).filter(Boolean).filter((v, i, r) => r.indexOf(v) === i).join('\n'), target: String(tg).slice(0, 10), status: t.Status === 'Closed' ? 'Closed' : 'Open' };
     });
     const out = await Formulir.build(window.JSZip, await tr.arrayBuffer(), { nilai, maks, pica });
     const u = URL.createObjectURL(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })), l = document.createElement('a');
@@ -655,13 +664,27 @@ async function downloadFormulir() {
     const pica = S.d.temuan.filter(t => t.AuditID === a.ID && t.Kategori && t.Kategori !== 'OFI' && t.Status !== 'Draft').sort((x, y) => String(x.Nomor).localeCompare(String(y.Nomor), 'id', { numeric: true })).map(t => {
       const ps = S.d.pica.filter(p => p.TemuanID === t.ID), j = f => ps.map(p => p[f]).filter(Boolean).join('\n');
       const tg = ps.map(p => p.Target).filter(Boolean).sort().pop() || t.Tenggat || '';
-      return { nomor: t.Nomor || ('HP ' + t.Kode), uraian: t.Uraian, akar: t.AkarMasalah, koreksi: [j('Koreksi'), j('Korektif')].filter(Boolean).join('\n'), pic: j('PIC'), target: String(tg).slice(0, 10), status: t.Status === 'Closed' ? 'Closed' : 'Open' };
+      return { nomor: nomorT(t) || ('HP ' + t.Kode), uraian: t.Uraian, akar: t.AkarMasalah, koreksi: [j('Koreksi'), j('Korektif')].filter(Boolean).join('\n'), pic: j('PIC'), target: String(tg).slice(0, 10), status: t.Status === 'Closed' ? 'Closed' : 'Open' };
     });
     const bin = await window.Formulir.build(window.JSZip, await r.arrayBuffer(), { nilai: nil, maks, pica });
     const u = URL.createObjectURL(new Blob([bin], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })), l = document.createElement('a');
     l.href = u; l.download = 'Formulir_Kriteria_SMKP_' + a.Tahun + '.xlsx'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 3000);
     toast('Formulir Excel diunduh', 'ok');
   } catch (e) { toast('Gagal membuat formulir: ' + e.message, 'err'); }
+}
+/** Lampiran VII (formulir ketidaksesuaian) — .docx dibuat di browser dari data temuan + PICA. */
+async function downloadLampiran7() {
+  const a = curAudit(); if (!a) return;
+  try {
+    if (!window.JSZip) await loadScript('./js/vendor/jszip.min.js');
+    if (!window.Lampiran7) await loadScript('./js/lampiran7.js');
+    const forms = window.Lampiran7.susun({ audit: a, temuan: S.d.temuan, pica: S.d.pica, bukti: S.d.bukti, kriteria: S.d.kriteria, elemen: S.d.elemen, users: S.d.users, params: S.d.params });
+    if (!forms.length) { toast('Belum ada ketidaksesuaian berkategori Kritikal/Mayor/Minor.', 'warn'); return; }
+    const bin = await window.Lampiran7.build(window.JSZip, forms, {});
+    const u = URL.createObjectURL(new Blob([bin], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })), l = document.createElement('a');
+    l.href = u; l.download = 'Lampiran_VII_Formulir_Ketidaksesuaian_' + a.Tahun + '.docx'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 3000);
+    toast('Lampiran VII dibuat: ' + forms.length + ' formulir (' + forms.length * 2 + ' halaman).', 'ok');
+  } catch (e) { toast('Gagal membuat Lampiran VII: ' + (e.message || e), 'err'); }
 }
 /** Rekap nilai → CSV (dibuat di browser, tanpa server). */
 function exportCsv() {
@@ -792,7 +815,7 @@ function naModal(kode, set) {
 /** Daftar temuan yang sudah dicatat pada satu butir — tampil di Checklist agar nilai ditetapkan dengan gambaran lengkap. */
 function temuanButirHtml(aid, kode) {
   const ts = S.d.temuan.filter(t => t.AuditID === aid && t.Kode === kode); if (!ts.length) return '';
-  return '<div class="detail" style="margin-top:10px;background:var(--soft)"><div class="sm b" style="margin-bottom:6px"><span class="ms sm">warning</span> ' + ts.length + ' temuan pada butir ini</div>' + ts.map(t => '<div class="click" style="padding:6px 0;border-top:1px solid var(--line,#e3e7f0);cursor:pointer" data-id="' + esc(t.ID) + '" onclick="openTemuan(this.dataset.id)"><div class="flex wrap"><span class="chip ' + (KAT[t.Kategori] || 'mute') + '">' + esc(t.Kategori || 'Draft') + '</span><b class="sm">' + esc(t.Nomor) + '</b><span class="sm muted">' + esc(nLok(t.Lokasi) || 'lokasi belum diisi') + (t.Departemen ? ' · ' + esc(t.Departemen) : '') + '</span></div><div class="sm" style="margin-top:2px">' + esc(String(t.Uraian || '').slice(0, 160)) + (String(t.Uraian || '').length > 160 ? '…' : '') + '</div></div>').join('') + '</div>';
+  return '<div class="detail" style="margin-top:10px;background:var(--soft)"><div class="sm b" style="margin-bottom:6px"><span class="ms sm">warning</span> ' + ts.length + ' temuan pada butir ini</div>' + ts.map(t => '<div class="click" style="padding:6px 0;border-top:1px solid var(--line,#e3e7f0);cursor:pointer" data-id="' + esc(t.ID) + '" onclick="openTemuan(this.dataset.id)"><div class="flex wrap"><span class="chip ' + (KAT[t.Kategori] || 'mute') + '">' + esc(t.Kategori || 'Draft') + '</span><b class="sm">' + esc(nomorT(t)) + '</b><span class="sm muted">' + esc(nLok(t.Lokasi) || 'lokasi belum diisi') + (t.Departemen ? ' · ' + esc(t.Departemen) : '') + '</span></div><div class="sm" style="margin-top:2px">' + esc(String(t.Uraian || '').slice(0, 160)) + (String(t.Uraian || '').length > 160 ? '…' : '') + '</div></div>').join('') + '</div>';
 }
 /** Saran batas skor dari temuan pada butir (saran saja; keputusan akhir tetap Auditor/Lead).
  *  Kritikal & Mayor -> maks setengah nilai maksimum (Kritikal bukan berarti 0: itu penanda potensi fatality) | Minor -> maks (nilai maks - 1). OFI tidak memengaruhi. */
@@ -991,11 +1014,11 @@ function paintTemuanList() {
     if (f.kat === 'Draft' ? t.Kategori : (f.kat && t.Kategori !== f.kat)) return false;
     if (f.dep && (f.dep === '__none' ? nDept(t.Departemen) : nDept(t.Departemen) !== f.dep)) return false; if (f.el && rootOf(t.Kode) !== f.el) return false; if (f.lok && t.Lokasi !== f.lok) return false;
     if (f.st) { const over = t.Tenggat && daysTo(t.Tenggat) < 0 && t.Status !== 'Closed'; if (f.st === 'Overdue' ? !over : t.Status !== f.st) return false; }
-    if (q && (t.Nomor + ' ' + t.Kode + ' ' + kriNama(t.Kode) + ' ' + t.Uraian + ' ' + t.Lokasi + ' ' + t.Departemen).toLowerCase().indexOf(q) < 0) return false; return true;
+    if (q && (t.Nomor + ' ' + nomorT(t) + ' ' + t.Kode + ' ' + kriNama(t.Kode) + ' ' + t.Uraian + ' ' + t.Lokasi + ' ' + t.Departemen).toLowerCase().indexOf(q) < 0) return false; return true;
   }).sort((x, y) => String(y.TS).localeCompare(String(x.TS)));
   if (!list.length) { $('#tList').innerHTML = emptyBox('inbox', 'Tidak ada temuan', S.d.temuan.some(t => t.AuditID === a.ID) ? 'Ubah filter pencarian.' : isR('AUDITEE') ? hintAuditee() : 'Temuan baru dicatat dari checklist atau tombol “Catat temuan baru”.'); return; }
-  const rows = list.map(t => '<tr class="click" data-id="' + esc(t.ID) + '" onclick="openTemuan(this.dataset.id)"><td><div class="b">' + esc(t.Nomor) + '</div><div class="muted sm">' + fmtD(t.TglTemuan) + '</div></td><td style="max-width:220px"><div class="b" style="color:var(--blue)">' + esc(t.Kode) + '</div><div class="sm clamp2">' + esc(kriNama(t.Kode)) + '</div><div class="muted sm truncate"><span class="ms sm">location_on</span>' + esc(t.Lokasi || '-') + '</div></td><td style="max-width:300px"><div class="clamp2">' + esc(t.Uraian) + '</div>' + (t.Departemen ? '<div class="muted sm">Dept: ' + esc(t.Departemen) + '</div>' : '') + '</td><td>' + katChip(t.Kategori, t.KategoriUsulan) + '</td><td>' + temuanStatusChip(t) + (t.Tenggat && t.Kategori !== 'OFI' ? '<div class="muted sm mt8">Tenggat ' + fmtD(t.Tenggat) + '</div>' : '') + '</td><td><span class="ms muted">chevron_right</span></td></tr>').join('');
-  const cards = list.map(t => '<div class="card" data-id="' + esc(t.ID) + '" onclick="openTemuan(this.dataset.id)" style="cursor:pointer;margin-bottom:8px"><div class="flex between wrap"><b>' + esc(t.Nomor) + '</b>' + katChip(t.Kategori, t.KategoriUsulan) + '</div><div class="muted sm mt8"><b style="color:var(--blue)">' + esc(t.Kode) + '</b> · ' + esc(kriNama(t.Kode)) + '</div><div class="clamp2 mt8" style="margin-top:6px">' + esc(t.Uraian) + '</div><div class="flex between wrap mt8"><span class="muted sm"><span class="ms sm">location_on</span>' + esc(t.Lokasi || '-') + '</span>' + temuanStatusChip(t) + '</div></div>').join('');
+  const rows = list.map(t => '<tr class="click" data-id="' + esc(t.ID) + '" onclick="openTemuan(this.dataset.id)"><td><div class="b">' + esc(nomorT(t)) + '</div><div class="muted sm">' + fmtD(t.TglTemuan) + '</div></td><td style="max-width:220px"><div class="b" style="color:var(--blue)">' + esc(t.Kode) + '</div><div class="sm clamp2">' + esc(kriNama(t.Kode)) + '</div><div class="muted sm truncate"><span class="ms sm">location_on</span>' + esc(t.Lokasi || '-') + '</div></td><td style="max-width:300px"><div class="clamp2">' + esc(t.Uraian) + '</div>' + (t.Departemen ? '<div class="muted sm">Dept: ' + esc(t.Departemen) + '</div>' : '') + '</td><td>' + katChip(t.Kategori, t.KategoriUsulan) + '</td><td>' + temuanStatusChip(t) + (t.Tenggat && t.Kategori !== 'OFI' ? '<div class="muted sm mt8">Tenggat ' + fmtD(t.Tenggat) + '</div>' : '') + '</td><td><span class="ms muted">chevron_right</span></td></tr>').join('');
+  const cards = list.map(t => '<div class="card" data-id="' + esc(t.ID) + '" onclick="openTemuan(this.dataset.id)" style="cursor:pointer;margin-bottom:8px"><div class="flex between wrap"><b>' + esc(nomorT(t)) + '</b>' + katChip(t.Kategori, t.KategoriUsulan) + '</div><div class="muted sm mt8"><b style="color:var(--blue)">' + esc(t.Kode) + '</b> · ' + esc(kriNama(t.Kode)) + '</div><div class="clamp2 mt8" style="margin-top:6px">' + esc(t.Uraian) + '</div><div class="flex between wrap mt8"><span class="muted sm"><span class="ms sm">location_on</span>' + esc(t.Lokasi || '-') + '</span>' + temuanStatusChip(t) + '</div></div>').join('');
   $('#tList').innerHTML = '<div class="only-desk table-wrap"><table class="t"><thead><tr><th>No. Temuan</th><th>Kriteria & Lokasi</th><th>Uraian</th><th>Kategori</th><th>Status</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div><div class="only-mob">' + cards + '</div><div class="muted sm mt8" style="margin-top:8px">Menampilkan ' + list.length + ' temuan</div>';
 }
 function temuanForm(t, ro) {
@@ -1014,7 +1037,7 @@ function openTemuan(id) {
   if (isR('LEAD') && !locked) kat = '<div class="card flat" style="background:var(--soft)"><div class="sec-t">Penetapan kategori (Lead Auditor)</div><div class="muted sm">Usulan sistem: <b style="color:var(--text)">' + esc(us.kategori) + '</b> — ' + esc(us.alasan) + '. Kritikal (potensi fatality) diusulkan hanya bila uraian memuat golden rule / aturan baku; penetapan akhir oleh Lead Auditor.</div><div class="flex wrap mt8" style="margin-top:8px">' + ['Kritikal', 'Mayor', 'Minor', 'OFI'].map(k => '<button class="btn sm ' + (t.Kategori === k ? KAT[k] === 'crit' ? 'danger' : KAT[k] === 'maj' ? 'orange' : 'primary' : 'ghost') + '" data-id="' + esc(id) + '" data-k="' + k + '" onclick="setKategori(this.dataset.id,this.dataset.k)">' + k + '</button>').join('') + '</div></div>';
   else kat = '<div class="flex wrap">' + katChip(t.Kategori, t.KategoriUsulan) + temuanStatusChip(t) + '</div>';
   const pica = S.d.pica.filter(p => p.TemuanID === id);
-  const html = '<div class="m-head"><h3 class="flex"><span class="chip ' + (KAT[t.Kategori] || '') + '">' + esc(t.Kategori || 'Draft') + '</span>' + esc(t.Nomor) + '</h3><button class="iconbtn" onclick="closeModal()" aria-label="Tutup"><span class="ms">close</span></button></div><div class="m-body">' +
+  const html = '<div class="m-head"><h3 class="flex"><span class="chip ' + (KAT[t.Kategori] || '') + '">' + esc(t.Kategori || 'Draft') + '</span>' + esc(nomorT(t)) + (t.Nomor && nomorT(t) !== t.Nomor ? ' <span class="muted sm">· ' + esc(t.Nomor) + '</span>' : '') + '</h3><button class="iconbtn" onclick="closeModal()" aria-label="Tutup"><span class="ms">close</span></button></div><div class="m-body">' +
     '<div class="card flat" style="background:var(--soft)"><div class="sec-t">Kriteria SMKP · Elemen ' + esc(rootOf(t.Kode)) + '</div><div class="b"><span style="color:var(--blue)">' + esc(t.Kode) + '</span> — ' + esc(kriNama(t.Kode)) + '</div>' + (!ro ? '<button class="btn sm ghost" style="margin-top:8px" data-id="' + esc(id) + '" onclick="ubahKriteria(this.dataset.id)"><span class="ms sm">swap_horiz</span>Ubah kriteria / elemen</button>' : '') + '<div class="muted sm mt8">Temuan ' + fmtD(t.TglTemuan) + ' · oleh ' + esc(t.Oleh) + (t.Kategori && t.Kategori !== 'OFI' ? (t.Tenggat ? ' · tenggat ' + fmtD(t.Tenggat) : ' · <b style="color:var(--crit)">tenggat belum ditetapkan</b>') : '') + '</div></div>' + kat + temuanForm(t, ro) +
     '<div><div class="sec-t">Bukti visual lapangan</div>' + evidenceHtml({ auditId: t.AuditID, temuanId: id, kode: t.Kode }, !ro || isR('LEAD', 'AUDITOR')) + '</div>' +
     (t.Kategori !== 'OFI' ? '<div><div class="flex between"><div class="sec-t" style="margin:0">Tindak lanjut (PICA)</div>' + picaAddBtn(t) + '</div><div class="rowlist mt8" style="margin-top:8px">' + (pica.length ? pica.map(p => picaRowHtml(p, t)).join('') : '<div class="muted sm">Belum ada tindakan koreksi/korektif.</div>') + '</div></div>' : '') +
@@ -1035,7 +1058,7 @@ function ubahKriteria(id) {
   const t = S.d.temuan.find(x => x.ID === id); if (!t || !canEditT(t)) { toast('Anda tidak dapat mengubah temuan ini.', 'warn'); return; }
   const ks = S.d.kriteria.filter(k => k.Unit && k.Aktif).sort((x, y) => x.Urutan - y.Urutan);
   const els = S.d.elemen.map(e => '<option value="' + esc(e.Kode) + '">Elemen ' + esc(e.Kode) + ': ' + esc(e.Nama) + '</option>').join('');
-  const ov = openModal(mHead('Ubah kriteria temuan ' + esc(t.Nomor), 'swap_horiz') + '<div class="m-body">' +
+  const ov = openModal(mHead('Ubah kriteria temuan ' + esc(nomorT(t)), 'swap_horiz') + '<div class="m-body">' +
     '<div class="sm muted">Saat ini: <b style="color:var(--blue)">' + esc(t.Kode) + '</b> — ' + esc(kriNama(t.Kode)) + '</div>' +
     '<div class="grid g2"><div class="field"><label class="label">Elemen</label><select class="select" id="ukE"><option value="">Semua elemen</option>' + els + '</select></div>' +
     '<div class="field"><label class="label">Cari butir</label><input class="input" id="ukQ" placeholder="Kode, nama, atau kata dalam rubrik"></div></div>' +
@@ -1051,7 +1074,7 @@ function ubahKriteria(id) {
 }
 async function ubahKriteriaSimpan(id, kode) {
   const t = S.d.temuan.find(x => x.ID === id); if (!t || !canEditT(t) || t.Kode === kode) return;
-  if (!(await confirmBox('Ubah kriteria', 'Temuan ' + t.Nomor + ' dipindah dari ' + t.Kode + ' ke ' + kode + ' — ' + kriNama(kode) + '. Usulan kategori dihitung ulang.', 'Ubah', 'warn'))) { ubahKriteria(id); return; }
+  if (!(await confirmBox('Ubah kriteria', 'Temuan ' + nomorT(t) + ' dipindah dari ' + t.Kode + ' ke ' + kode + ' — ' + kriNama(kode) + '. Usulan kategori dihitung ulang.', 'Ubah', 'warn'))) { ubahKriteria(id); return; }
   const lama = t.Kode, r = { ID: id, AuditID: t.AuditID, Kode: kode };
   const ps = String(t.Persyaratan || '').trim();
   if (!ps || ps === 'Elemen ' + lama) r.Persyaratan = 'Elemen ' + kode;   // acuan otomatis ikut; teks manual tidak disentuh
@@ -1164,7 +1187,7 @@ function picaModal(tid, pid) {
   const info = aprv
     ? '<div class="banner info"><span class="ms">task_alt</span><div><b>Tahap 2 — Pelaksanaan</b><span class="sm">' + (kunci ? 'Rencana di bawah sudah tercantum dalam laporan yang disetujui dan tidak dapat diubah. ' : 'Rencana belum lengkap — lengkapi dahulu. ') + 'Unggah bukti pelaksanaan, lalu ajukan ke auditor untuk diverifikasi.</span></div></div>'
     : '<div class="banner info"><span class="ms">edit_note</span><div><b>Tahap 1 — Rencana tindak lanjut</b><span class="sm">Rencana ini akan dicantumkan dalam laporan audit. Bukti pelaksanaan diunggah nanti, setelah laporan disetujui.</span></div></div>';
-  const ov = openModal(mHead((aprv ? 'Pelaksanaan tindak lanjut — ' : 'Rencana tindak lanjut — ') + t.Nomor, 'assignment_turned_in') + '<div class="m-body"><div class="card flat" style="background:var(--soft)"><div class="b sm">' + esc(t.Kode) + ' · ' + esc(kriNama(t.Kode)) + '</div><div class="sm mt8" style="margin-top:6px">' + esc(t.Uraian) + '</div></div>' + akarBlok(t) + info +
+  const ov = openModal(mHead((aprv ? 'Pelaksanaan tindak lanjut — ' : 'Rencana tindak lanjut — ') + nomorT(t), 'assignment_turned_in') + '<div class="m-body"><div class="card flat" style="background:var(--soft)"><div class="b sm">' + esc(t.Kode) + ' · ' + esc(kriNama(t.Kode)) + '</div><div class="sm mt8" style="margin-top:6px">' + esc(t.Uraian) + '</div></div>' + akarBlok(t) + info +
     (p.Status === 'Ditolak' && p.CatatanVerif ? '<div class="banner crit"><span class="ms">replay</span><div><b>Ditolak auditor</b><span class="sm">' + esc(p.CatatanVerif) + '</span></div></div>' : '') +
     '<div class="field"><label class="label">Tindakan koreksi langsung (correction) *</label><textarea class="textarea" id="pcK"' + dis + ' placeholder="Tindakan segera memperbaiki kondisi di lokasi…">' + esc(p.Koreksi || '') + '</textarea></div>' +
     '<div class="field"><label class="label">Tindakan pencegahan berulang (corrective) *</label><textarea class="textarea" id="pcC"' + dis + ' placeholder="Sistem/prosedur agar tidak terulang…">' + esc(p.Korektif || '') + '</textarea></div>' +
@@ -1208,7 +1231,7 @@ function paintPicaList() {
   if (!ts.length) { $('#pList').innerHTML = emptyBox('task_alt', 'Tidak ada item', isR('AUDITEE') && !ts.length ? hintAuditee() : 'Belum ada temuan pada kategori ini.'); return; }
   $('#pList').innerHTML = ts.map(t => {
     const rows = S.d.pica.filter(p => p.TemuanID === t.ID), over = t.Tenggat && daysTo(t.Tenggat) < 0 && t.Status !== 'Closed';
-    return '<div class="card pica-card ' + (t.Status === 'Closed' ? 'cl' : over ? 'over' : t.Status === 'Review' ? 'rev' : '') + '"><div class="flex between wrap"><div class="flex wrap"><span class="chip ' + KAT[t.Kategori] + '">' + t.Kategori.toUpperCase() + '</span><b>' + esc(t.Nomor) + '</b>' + temuanStatusChip(t) + '</div><button class="btn sm ghost" data-id="' + esc(t.ID) + '" onclick="openTemuan(this.dataset.id)"><span class="ms sm">open_in_new</span>Detail</button></div>' +
+    return '<div class="card pica-card ' + (t.Status === 'Closed' ? 'cl' : over ? 'over' : t.Status === 'Review' ? 'rev' : '') + '"><div class="flex between wrap"><div class="flex wrap"><span class="chip ' + KAT[t.Kategori] + '">' + t.Kategori.toUpperCase() + '</span><b>' + esc(nomorT(t)) + '</b>' + temuanStatusChip(t) + '</div><button class="btn sm ghost" data-id="' + esc(t.ID) + '" onclick="openTemuan(this.dataset.id)"><span class="ms sm">open_in_new</span>Detail</button></div>' +
       '<h3 class="mt8" style="margin-top:8px">' + esc(String(t.Uraian).slice(0, 140)) + '</h3><div class="muted sm">Elemen ' + esc(rootOf(t.Kode)) + ' · ' + esc(t.Kode) + ' ' + esc(kriNama(t.Kode)) + ' · ' + esc(t.Lokasi || '-') + '</div><div class="grid g2 mt8" style="margin-top:8px;background:var(--soft);padding:10px;border-radius:8px"><div><div class="muted sm">PIC / Departemen</div><b>' + (t.PICDitunjuk ? esc(t.PICDitunjuk) + ' · ' : '') + esc(t.Departemen || '-') + '</b></div><div><div class="muted sm">Tenggat</div><b style="color:' + (over ? 'var(--crit)' : 'inherit') + '">' + fmtD(t.Tenggat) + '</b></div></div>' +
       '<div class="rowlist mt8" style="margin-top:8px">' + (rows.length ? rows.map(p => picaRowHtml(p, t)).join('') : '<div class="muted sm">Belum ada rencana tindak lanjut.</div>') + '</div><div class="flex wrap mt8" style="margin-top:8px">' + picaAddBtn(t) + '</div></div>';
   }).join('');
@@ -1269,8 +1292,14 @@ function rLaporan() {
     '<div class="card"><div class="sec-t">Pertemuan & daftar hadir (Lampiran III–IV)</div><div class="rowlist">' + pm('Pembukaan') + pm('Penutupan') + '</div></div></div>' +
     '<div class="card mt16" style="margin-top:12px"><div class="flex between"><div class="sec-t" style="margin:0">Respon perusahaan terhadap pelaksanaan audit (Lampiran VI)</div>' + (isR('LEAD', 'ADMIN', 'AUDITEE') && a.Status !== 'Disetujui' ? '<button class="btn sm primary" onclick="responModal()"><span class="ms sm">add</span>Tambah</button>' : '') + '</div><div class="rowlist mt8" style="margin-top:8px">' +
     (rs.length ? rs.map(x => '<div class="card flat" style="background:var(--soft)"><div class="sm">' + esc(x.Uraian) + '</div><div class="muted sm mt8" style="margin-top:4px">' + esc(x.Oleh) + ' · ' + fmtD(x.TS) + '</div></div>').join('') : '<div class="muted sm">Belum ada respon.</div>') + '</div></div>';
+  if (!isR('AUDITEE')) {
+    const nL7 = (S.d.temuan || []).filter(t => t.AuditID === a.ID && KAT[t.Kategori] && t.Kategori !== 'OFI').length;
+    h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran VII — Formulir ketidaksesuaian</div><div class="sm muted">Satu formulir per temuan Kritikal/Mayor/Minor (2 halaman), nomor NC dipakai bersama per sub-elemen. Dibuat di perangkat ini sebagai berkas .docx terpisah dari laporan utama; tanda tangan diisi manual setelah dicetak.</div>' +
+      '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL7"' + (nL7 ? '' : ' disabled') + '><span class="ms">description</span>Unduh Lampiran VII (.docx)' + (nL7 ? ' · ' + nL7 + ' temuan' : '') + '</button></div></div>';
+  }
   el.innerHTML = h;
   const run = async (btn, fn) => { const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin" style="width:16px;height:16px;border-width:2px"></span>Memproses…'; await fn(); btn.innerHTML = old; btn.disabled = false; };
+  if ($('#lpL7')) $('#lpL7').onclick = function () { run(this, downloadLampiran7); };
   const upd = d => { Object.assign(a, d); S.dirty = {}; S.dirty.laporan = true; go('laporan'); snapSoon(); };
   if (canGen) $('#lpGen').onclick = function () { run(this, async () => { const r = await api('generateReport', { auditId: a.ID }); if (r.success) { await resync(true); toast('Draf ' + r.data.nomor + ' dibuat.' + ((r.data.peringatan || [])[0] ? ' ' + r.data.peringatan[0] : ''), (r.data.peringatan || []).length ? 'warn' : 'ok', 6000); } else toast(r.message, 'err', 6000); }); };
   if (canTerbit) $('#lpTerbit').onclick = function () { const b = this;
@@ -1361,6 +1390,11 @@ function paintImpor(b) {
     '<div class="field mt8" style="margin-top:10px"><label class="label">URL atau ID spreadsheet app lama</label><input class="input" id="imSrc" placeholder="https://docs.google.com/spreadsheets/d/…"></div><div class="field"><label class="label">Sheet yang diimpor</label><div class="flex wrap">' + IMP_SHEETS.map(s => '<label class="flex" style="gap:6px;min-height:36px"><input type="checkbox" class="imCk" value="' + s + '" checked> ' + s + '</label>').join('') + '</div></div>' +
     '<label class="flex" style="gap:6px;min-height:36px"><input type="checkbox" id="imOv" checked> Perbarui data yang sudah ada bila diizinkan aturan (keputusan di app ini tidak ditimpa)</label>' +
     '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn ghost" id="imScan"><span class="ms">manage_search</span>Pindai (dry-run)</button><button class="btn primary" id="imRun"><span class="ms">move_down</span>Jalankan impor</button></div><div id="imOut" class="mt16" style="margin-top:14px"></div></div>' +
+    '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Cadangan satu audit (ekspor / impor berkas)</div><div class="muted sm">Satu berkas berisi nilai, catatan, temuan, PICA, praktik baik, pertemuan, kehadiran, dan data bukti (tautan). Foto/berkas di Drive tidak disalin. Simpan berkasnya sebelum menghapus atau membersihkan data.</div>' +
+    '<div class="flex wrap mt8" style="margin-top:10px;gap:8px"><select class="select" id="cdA" style="max-width:420px">' + S.d.audits.filter(a => !a.DihapusPada).map(a => '<option value="' + esc(a.ID) + '"' + (a.ID === S.audit ? ' selected' : '') + '>' + esc(a.Nama) + '</option>').join('') + '</select><button class="btn primary" id="cdEks"><span class="ms">download</span>Ekspor audit (.json)</button></div>' +
+    '<div class="field mt8" style="margin-top:14px"><label class="label">Impor / pulihkan dari berkas cadangan</label><input class="input" type="file" id="cdF" accept=".json,application/json"></div>' +
+    '<label class="flex" style="gap:6px;min-height:36px"><input type="checkbox" id="cdOv" checked> Timpa baris yang sudah ada dengan isi berkas (hilangkan centang untuk hanya menambah baris yang belum ada)</label>' +
+    '<div class="flex wrap mt8" style="margin-top:8px"><button class="btn ghost" id="cdScan"><span class="ms">manage_search</span>Pindai (dry-run)</button><button class="btn primary" id="cdRun"><span class="ms">restore</span>Pulihkan audit</button></div><div id="cdOut" class="mt16" style="margin-top:14px"></div></div>' +
     '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Data audit 2025</div><div class="muted sm">Memuat nilai formulir TW 2025 (total harus 61,0%) sebagai data uji. Aman diulang.</div><button class="btn ghost mt8" style="margin-top:8px" id="imSeed"><span class="ms">database</span>Muat data 2025</button></div>';
   const pay = () => ({ source: $('#imSrc').value.trim(), sheets: $$('.imCk').filter(c => c.checked).map(c => c.value), overwrite: $('#imOv').checked });
   const show = r => {
@@ -1372,6 +1406,23 @@ function paintImpor(b) {
   const busy = (btn, fn) => async () => { const o = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin" style="width:16px;height:16px;border-width:2px"></span>Memproses…'; try { await fn(); } finally { btn.innerHTML = o; btn.disabled = false; } };
   $('#imScan').onclick = busy($('#imScan'), async () => { const p = pay(); if (!p.source) { toast('Isi URL/ID spreadsheet sumber.', 'err'); return; } show(await api('importScan', p)); });
   $('#imRun').onclick = busy($('#imRun'), async () => { const p = pay(); if (!p.source) { toast('Isi URL/ID spreadsheet sumber.', 'err'); return; } const c = await confirmBox('Jalankan impor?', 'Data dari spreadsheet sumber akan ditambahkan ke app ini. Sebaiknya Pindai dahulu.', 'Jalankan', 'primary'); if (!c) return; const r = await api('importRun', p); show(r); if (r.success) { await resync(true); toast('Impor selesai.', 'ok'); } });
+  /* cadangan satu audit */
+  const cdBaca = () => new Promise((ok, no) => { const f = $('#cdF').files[0]; if (!f) { no(new Error('Pilih berkas cadangan (.json) dahulu.')); return; } const r = new FileReader(); r.onload = () => { try { ok(JSON.parse(r.result)); } catch (e) { no(new Error('Berkas bukan JSON yang valid.')); } }; r.onerror = () => no(new Error('Berkas tidak terbaca.')); r.readAsText(f); });
+  const cdShow = r => {
+    if (!r.success) { $('#cdOut').innerHTML = '<div class="banner crit"><span class="ms">error</span><div>' + esc(r.message) + '</div></div>'; return; }
+    const d = r.data, rep = d.report || {};
+    $('#cdOut').innerHTML = '<div class="b">' + (d.dryRun ? 'Hasil pindai (belum menulis apa pun)' : 'Pemulihan selesai') + ' — ' + esc((d.audit && d.audit.Nama) || '') + '</div><div class="card table-wrap mt8" style="margin-top:8px"><table class="t"><thead><tr><th>Data</th><th>Di berkas</th><th>Ditambah</th><th>Ditimpa</th><th>Dilewati</th></tr></thead><tbody>' + Object.keys(rep).map(k => '<tr><td class="b">' + esc(k) + '</td><td class="num">' + rep[k].source + '</td><td class="num">' + rep[k].inserted + '</td><td class="num">' + rep[k].updated + '</td><td class="num">' + rep[k].skipped + '</td></tr>').join('') + '</tbody></table></div>' +
+      ((d.warnings || []).length ? '<div class="banner mt8" style="margin-top:8px"><span class="ms">warning</span><div><b>Peringatan</b>' + d.warnings.map(w => '<span class="sm">' + esc(w) + '</span>').join('') + '</div></div>' : '');
+  };
+  $('#cdEks').onclick = busy($('#cdEks'), async () => {
+    const id = $('#cdA').value; if (!id) { toast('Pilih audit.', 'err'); return; }
+    const r = await api('exportAudit', { auditId: id }); if (!r.success) { toast(r.message, 'err', 5000); return; }
+    const nm = String((r.data.audit && r.data.audit.Nama) || 'audit').replace(/[^\w\-]+/g, '_').slice(0, 40), tg = new Date().toISOString().slice(0, 10);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(r.data)], { type: 'application/json' })); a.download = 'cadangan-audit_' + nm + '_' + tg + '.json'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    toast('Cadangan diunduh (' + Object.keys(r.data.ringkas || {}).map(k => k + ' ' + r.data.ringkas[k]).join(', ') + ').', 'ok', 6000);
+  });
+  $('#cdScan').onclick = busy($('#cdScan'), async () => { try { const d = await cdBaca(); cdShow(await api('importAuditScan', { data: d, timpa: $('#cdOv').checked })); } catch (e) { toast(e.message, 'err'); } });
+  $('#cdRun').onclick = busy($('#cdRun'), async () => { try { const d = await cdBaca(); const c = await confirmBox('Pulihkan audit dari berkas?', 'Audit "' + ((d.audit && d.audit.Nama) || '?') + '" akan ditulis ke aplikasi' + ($('#cdOv').checked ? ', baris yang sudah ada ditimpa.' : ', hanya baris yang belum ada.') + ' Sebaiknya Pindai dahulu.', 'Pulihkan', 'orange'); if (!c) return; const r = await api('importAuditRun', { data: d, timpa: $('#cdOv').checked }); if (r.success) { await resync(true); toast('Audit dipulihkan.', 'ok'); } cdShow(r); } catch (e) { toast(e.message, 'err'); } });
   $('#imSeed').onclick = busy($('#imSeed'), async () => { const c = await confirmBox('Muat data audit 2025?', 'Audit TW 2025 akan dibuat/diperbarui dari formulir Excel.', 'Muat', 'primary'); if (!c) return; const r = await api('seed2025'); if (r.success) { await resync(true); toast('Data 2025 dimuat.', 'ok'); } else toast(r.message, 'err', 5000); });
 }
 

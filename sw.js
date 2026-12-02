@@ -1,8 +1,8 @@
 /* Service Worker E-IASMKP. Aturan: permintaan ke Apps Script TIDAK PERNAH di-cache. */
 importScripts('./js/version.js'); // APP_VERSION satu sumber dengan label di aplikasi
 const VER = 'iasmkp-v' + APP_VERSION;
-const OPSI = ['./js/formulir.js', './js/vendor/jszip.min.js', './tpl/Formulir_Kriteria_SMKP.xlsx']; // untuk unduh formulir offline; kegagalan tidak membatalkan instalasi
-const SHELL = ['./', './index.html', './css/style.css', './js/version.js', './js/config.js', './js/app.js', './js/catatan.js', './logo.png', './manifest.json', './icons/icon-192.png', './icons/icon-512.png'];
+const OPSI = ['./js/lampiran7.js', './js/formulir.js', './js/vendor/jszip.min.js', './tpl/Formulir_Kriteria_SMKP.xlsx']; // untuk unduh formulir offline; kegagalan tidak membatalkan instalasi
+const SHELL = ['./', './index.html', './css/style.css', './js/version.js', './js/config.js', './js/nc.js', './js/app.js', './js/catatan.js', './logo.png', './manifest.json', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VER).then(c => c.addAll(SHELL).then(() => Promise.all(OPSI.map(u => c.add(u).catch(() => 0))))).then(() => self.skipWaiting()));
