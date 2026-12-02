@@ -257,3 +257,8 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
 @media (max-width:560px){.rub-i{grid-template-columns:1fr}}
 .brandrow .mark.logo{width:54px;height:54px}
 @keyframes spin{to{transform:rotate(360deg)}}
+/* label versi aplikasi */
+.sb-head .ver{color:#B2C5FF;font-size:10px;margin-left:4px;opacity:.85}
+#btnMenu{position:relative}
+#btnMenu .ms{margin-top:-9px}
+.ver-m{position:absolute;left:0;right:0;bottom:5px;text-align:center;font:600 8px/1 var(--f-head);color:var(--muted);letter-spacing:-.02em;pointer-events:none}

@@ -32,7 +32,7 @@
       <h1><span class="br-kata">TRIWISNNA</span> SMKP<br>Audit Management System</h1>
       <p>Audit internal Sistem Manajemen Keselamatan Pertambangan: checklist, penilaian otomatis, temuan, tindak lanjut PICA, dan laporan — mengacu pada Kepdirjen Minerba No. 185.K/37.04/DJB/2019.</p>
     </div>
-    <div class="login-badges"><span class="or">185.K/37.04/DJB/2019</span><span>7 Elemen SMKP</span><span>Instan di lapangan</span></div>
+    <div class="login-badges"><span class="or">185.K/37.04/DJB/2019</span><span>7 Elemen SMKP</span><span>Instan di lapangan</span><span data-ver></span></div>
   </section>
   <section class="login-card">
     <form id="loginForm" autocomplete="on" novalidate>
@@ -49,7 +49,7 @@
 <!-- ===================== APLIKASI ===================== -->
 <div id="app" hidden>
   <aside class="sidebar" id="sidebar" aria-label="Navigasi utama">
-    <div class="sb-head"><div class="mark logo" style="width:34px;height:34px;font-size:13px"><img class="br-logo" src="./logo.png" alt="TW" width="40" height="40" style="width:100%;height:100%;object-fit:contain;display:block" onerror="this.replaceWith(document.createTextNode('TW'))"></div><div><b class="br-nama">PT TRIWISNNA</b><small class="br-teks">SMKP System <span class="tag">185/2019</span></small></div></div>
+    <div class="sb-head"><div class="mark logo" style="width:34px;height:34px;font-size:13px"><img class="br-logo" src="./logo.png" alt="TW" width="40" height="40" style="width:100%;height:100%;object-fit:contain;display:block" onerror="this.replaceWith(document.createTextNode('TW'))"></div><div><b class="br-nama">PT TRIWISNNA</b><small class="br-teks">SMKP System <span class="tag">185/2019</span></small> <small class="ver" data-ver></small></div></div>
     <nav class="nav" id="nav"></nav>
     <div class="sb-user"><div class="avatar" id="uAvatar">?</div><div class="who"><b id="uName">-</b><small id="uRole">-</small></div>
       <button type="button" id="btnTheme" title="Mode gelap/terang" aria-label="Ganti tema"><span class="ms">dark_mode</span></button>
@@ -59,7 +59,7 @@
 
   <div class="main">
     <header class="topbar">
-      <button class="iconbtn" id="btnMenu" aria-label="Buka menu"><span class="ms">menu</span></button>
+      <button class="iconbtn" id="btnMenu" aria-label="Buka menu"><span class="ms">menu</span><span class="ver-m" data-ver title="Versi aplikasi"></span></button>
       <div class="grow">
         <div class="audit-sel"><span class="ms sm muted">calendar_month</span><span class="lbl">Audit:</span><select id="auditSel" aria-label="Pilih audit aktif"></select></div>
         <div class="sync" id="sync" role="status"><i></i><span class="t" id="syncT">Tersimpan</span></div>
@@ -100,6 +100,7 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <input type="file" id="fileIn" hidden>
 
+<script src="./js/version.js"></script>
 <script src="./js/config.js"></script>
 <script src="./js/app.js"></script>
 <script src="./js/catatan.js"></script>
