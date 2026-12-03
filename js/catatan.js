@@ -1,15 +1,19 @@
-/* Catatan Lapangan (versi gratis): dikte suara bawaan browser, pencarian butir, notulen PDF lewat Cetak → Simpan sebagai PDF.
-   Catatan disimpan di perangkat ini (localStorage). Tidak memakai layanan AI berbayar dan tidak mengubah data server. */
-const CT_KEY = 'iasmkp_catatan';
+/* Catatan Lapangan (v2.8): dikte suara bawaan browser, pencarian butir, notulen PDF lewat Cetak → Simpan sebagai PDF.
+   Catatan disimpan di SERVER (sheet Catatan) dan dibagikan ke seluruh Lead/Auditor audit yang sama. Tetap local-first:
+   perubahan langsung tampil dan masuk antrean sinkron yang sama dengan nilai/temuan, jadi bisa dipakai tanpa sinyal.
+   Catatan yang sudah dijadikan temuan hilang dari daftar. Tidak memakai layanan AI berbayar. */
+const CT_KEY = 'iasmkp_catatan';   // penyimpanan lama (≤ v2.7.x, hanya di perangkat) — dipindah ke server oleh ctMigrasi()
 
 function ctLoad() {
   try { const v = JSON.parse(localStorage.getItem(CT_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
 }
-function ctSave(list) {
-  try { localStorage.setItem(CT_KEY, JSON.stringify(list)); return true; }
-  catch (e) { toast('Penyimpanan perangkat penuh atau diblokir. Catatan tidak tersimpan.', 'err'); return false; }
-}
-function ctOfAudit(aid) { return ctLoad().filter(n => n.auditId === aid).sort((a, b) => (b.waktu || '').localeCompare(a.waktu || '')); }
+const ctNorm = x => ({ id: x.ID, auditId: x.AuditID, waktu: x.Waktu || '', lokasi: x.Lokasi || '', kode: x.Kode || '', teks: x.Teks || '', oleh: x.Oleh || '', olehNama: x.OlehNama || '', diubah: x.Diubah || '' });
+function ctOfAudit(aid) { return ((S.d && S.d.catatan) || []).filter(n => n.AuditID === aid && n.Status !== 'Temuan').map(ctNorm).sort((a, b) => (b.waktu || '').localeCompare(a.waktu || '')); }
+/* rekaman lengkap untuk server (selalu lengkap agar aman bila dibuat + diubah dalam satu antrean) */
+const ctRek = (n, extra) => Object.assign({ ID: n.id, AuditID: n.auditId, Waktu: n.waktu, Lokasi: n.lokasi || '', Kode: n.kode || '', Teks: n.teks, Oleh: n.oleh || '', OlehNama: n.olehNama || '', Diubah: n.diubah || '', Status: '', TemuanID: '' }, extra || {});
+const ctMenunggu = id => Q.items.some(i => i.t === 'Catatan' && i.r && i.r.ID === id);
+/** Segarkan daftar bila kotak Catatan sedang terbuka (dipanggil setelah data server masuk). */
+function ctSegarkan() { const a = curAudit(); if (a && document.getElementById('ctDaftar')) ctRenderDaftar(a.ID); }
 function ctWaktu(iso) {
   const d = new Date(iso); if (isNaN(d)) return '-';
   return d.toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -79,7 +83,7 @@ function catatanModal(opt) {
 
   const ov = openModal(mHead('Catatan lapangan', 'record_voice_over') +
     '<div class="m-body">' +
-    '<div class="banner info"><span class="ms">phone_iphone</span><div><b>Disimpan di perangkat ini</b><span class="sm">Unduh PDF untuk dibawa ke kantor, atau Ekspor catatan (JSON) lalu Impor di laptop. Dikte suara memakai fitur bawaan browser.</span></div></div>' +
+    '<div class="banner info"><span class="ms">phone_iphone</span><div><b>Dibagikan ke seluruh tim audit ini</b><span class="sm">Catatan tersimpan otomatis dan tampil di akun Lead/Auditor lain. Tanpa sinyal pun tetap tersimpan di HP dan terkirim saat online. Catatan yang sudah dijadikan temuan hilang dari daftar.</span></div></div>' +
     '<div class="grid g2"><div class="field"><label class="label">Lokasi / area</label><input class="input" id="ctL" list="dlCtL" placeholder="Contoh: Gudang Kontainer II"><datalist id="dlCtL">' + lokasiOptions(a.ID).map(l => '<option value="' + esc(l) + '">').join('') + '</datalist></div>' +
     '<div class="field"><label class="label">Butir terkait</label><input class="input" id="ctCari" placeholder="Ketik kata: APAR, rak, kimia…"><div class="flex wrap" id="ctHasil" style="margin-top:6px;gap:6px"></div><div class="sm" id="ctPilih" style="margin-top:6px">' + (CT_BUTIR ? 'Dipilih: ' + butirTxt(CT_BUTIR) : 'Belum ada butir dipilih (opsional)') + '</div></div></div>' +
     '<div class="field"><label class="label">Catatan</label><textarea class="textarea" id="ctT" rows="5" placeholder="Tulis atau tekan mikrofon lalu bicara…"></textarea>' +
@@ -136,16 +140,14 @@ function catatanModal(opt) {
     stopMic();
     const teks = $('#ctT').value.trim(); if (!teks) { toast('Catatan masih kosong.', 'err'); return; }
     const lokasi = $('#ctL').value.trim();
-    let list = ctLoad();
-    if (editId) list = list.map(n => { if (n.id !== editId) return n; const m = Object.assign({}, n, { lokasi, kode: CT_BUTIR || '', teks, diubah: nowIso() }); delete m.diekspor; return m; }); // diubah setelah ekspor = belum diekspor lagi
-    else list.push({ id: uid(), auditId: a.ID, waktu: nowIso(), lokasi, kode: CT_BUTIR || '', teks, jadiTemuan: false });
-    if (!ctSave(list)) return;
+    if (editId) { const n = ctOfAudit(a.ID).find(x => x.id === editId); if (n) save('Catatan', ctRek(Object.assign({}, n, { lokasi, kode: CT_BUTIR || '', teks, diubah: nowIso() }))); }
+    else save('Catatan', ctRek({ id: uid(), auditId: a.ID, waktu: nowIso(), lokasi, kode: CT_BUTIR || '', teks, oleh: S.user.email, olehNama: S.user.nama || S.user.email }));
     const wasEdit = !!editId; keluarEdit();
     pilihButir(null); $('#ctT').value = ''; setStatus(wasEdit ? 'Perubahan tersimpan.' : 'Catatan tersimpan.');
     ctRenderDaftar(a.ID);
   };
   ov._ubah = id => {
-    const n = ctLoad().find(x => x.id === id); if (!n) return;
+    const n = ctOfAudit(a.ID).find(x => x.id === id); if (!n) return;
     stopMic(); editId = id;
     $('#ctL').value = n.lokasi || ''; $('#ctT').value = n.teks || ''; pilihButir(n.kode || null);
     $('#ctSimpan').innerHTML = '<span class="ms">save</span>Simpan perubahan';
@@ -157,37 +159,30 @@ function catatanModal(opt) {
   ov._stopMic = stopMic;
 }
 
-let CT_SEMBUNYI = false; // sembunyikan catatan yang sudah diekspor
 const CT_FORMAT = 'E-IASMKP-CATATAN';
 
 function ctRenderDaftar(aid) {
   const el = $('#ctDaftar'); if (!el) return;
-  const semua = ctOfAudit(aid), nEks = semua.filter(n => n.diekspor).length;
-  const list = CT_SEMBUNYI ? semua.filter(n => !n.diekspor) : semua;
+  const list = ctOfAudit(aid);
   const bar = '<div class="flex wrap" style="gap:6px;margin-bottom:8px;align-items:center">' +
-    '<button type="button" class="btn sm ghost" id="ctEks"><span class="ms sm">upload_file</span>Ekspor catatan</button>' +
-    '<button type="button" class="btn sm ghost" id="ctImp"><span class="ms sm">download</span>Impor catatan</button>' +
-    (nEks ? '<button type="button" class="btn sm ghost" id="ctHapusEks"><span class="ms sm">delete_sweep</span>Hapus yang sudah diekspor (' + nEks + ')</button>' +
-      '<label class="sm" style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="ctSembunyi"' + (CT_SEMBUNYI ? ' checked' : '') + '>Sembunyikan yang sudah diekspor</label>' : '') + '</div>';
-  const isi = !semua.length ? '<div class="sm">Belum ada catatan.</div>'
-    : !list.length ? '<div class="sm">Semua catatan sudah diekspor dan sedang disembunyikan.</div>'
+    '<button type="button" class="btn sm ghost" id="ctEks"><span class="ms sm">upload_file</span>Ekspor cadangan</button>' +
+    '<button type="button" class="btn sm ghost" id="ctImp"><span class="ms sm">download</span>Impor catatan</button></div>';
+  const isi = !list.length ? '<div class="sm">Belum ada catatan.</div>'
     : list.map(n => {
       const k = n.kode ? krMap()[n.kode] : null;
       return '<div class="card" style="padding:10px;margin-bottom:8px">' +
-        '<div class="sm">' + esc(ctWaktu(n.waktu)) + (n.lokasi ? ' · ' + esc(n.lokasi) : '') + (k ? ' · <b>' + esc(k.Kode) + '</b>' : '') + (n.jadiTemuan ? ' · <span class="chip ok">sudah jadi temuan</span>' : '') + (n.diekspor ? ' · <span class="chip">sudah diekspor</span>' : '') + (n.diimpor ? ' · <span class="chip">diimpor</span>' : '') + '</div>' +
+        '<div class="sm">' + esc(ctWaktu(n.waktu)) + (n.olehNama ? ' · ' + esc(n.olehNama) : '') + (n.lokasi ? ' · ' + esc(n.lokasi) : '') + (k ? ' · <b>' + esc(k.Kode) + '</b>' : '') + (ctMenunggu(n.id) ? ' · <span class="chip">menunggu kirim</span>' : '') + '</div>' +
         '<div style="margin:6px 0;white-space:pre-wrap">' + esc(n.teks) + '</div>' +
         '<div class="flex wrap" style="gap:6px"><button class="btn sm warn" data-jadi="' + esc(n.id) + '"><span class="ms sm">warning</span>Buat temuan</button><button class="btn sm ghost" data-ubah="' + esc(n.id) + '"><span class="ms sm">edit</span>Ubah</button><button class="btn sm ghost" data-hapus="' + esc(n.id) + '"><span class="ms sm">delete</span>Hapus</button></div></div>';
     }).join('');
   el.innerHTML = bar + isi;
   $('#ctEks').onclick = () => ctEkspor(aid);
   $('#ctImp').onclick = () => ctImporPilih(aid);
-  if ($('#ctHapusEks')) $('#ctHapusEks').onclick = () => ctHapusDiekspor(aid);
-  if ($('#ctSembunyi')) $('#ctSembunyi').onchange = e => { CT_SEMBUNYI = e.target.checked; ctRenderDaftar(aid); };
   $$('#ctDaftar [data-ubah]').forEach(b => b.onclick = () => { const o = document.getElementById('ovl'); if (o && o._ubah) o._ubah(b.dataset.ubah); });
   $$('#ctDaftar [data-jadi]').forEach(b => b.onclick = () => ctJadikanTemuan(b.dataset.jadi));
   $$('#ctDaftar [data-hapus]').forEach(b => b.onclick = async () => {
-    const ya = await confirmBox('Hapus catatan', 'Catatan ini akan dihapus dari perangkat ini.', 'Hapus', 'crit');
-    if (ya) ctSave(ctLoad().filter(n => n.id !== b.dataset.hapus));
+    const ya = await confirmBox('Hapus catatan', 'Catatan ini akan dihapus untuk seluruh tim audit.', 'Hapus', 'crit');
+    if (ya) save('Catatan', { ID: b.dataset.hapus, AuditID: aid }, true);
     catatanModal(); // kotak konfirmasi menutup modal catatan; buka lagi
   });
 }
@@ -209,11 +204,7 @@ function ctEkspor(aid) {
   };
   const slug = String((a && a.Nama) || 'audit').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'audit';
   ctUnduh('catatan-lapangan_' + slug + '_' + ts.slice(0, 16).replace(/[-:T]/g, '') + '.json', JSON.stringify(berkas, null, 1));
-  const ids = {}; list.forEach(n => { ids[n.id] = 1; });
-  if (ctSave(ctLoad().map(n => ids[n.id] ? Object.assign({}, n, { diekspor: ts }) : n))) {
-    toast(list.length + ' catatan diekspor (salinan masih ada di perangkat ini).', 'ok');
-    ctRenderDaftar(aid);
-  }
+  toast(list.length + ' catatan diekspor sebagai cadangan (catatan tetap ada di server).', 'ok');
 }
 function ctImporPilih(aid) {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
@@ -230,7 +221,7 @@ function ctImporBerkas(file, aid) {
 function ctImporTeks(teks, aid) {
   let b; try { b = JSON.parse(teks); } catch (e) { toast('Berkas bukan JSON yang valid.', 'err'); return; }
   if (!b || b.format !== CT_FORMAT || !Array.isArray(b.catatan)) { toast('Berkas ini bukan ekspor catatan lapangan E-IASMKP.', 'err'); return; }
-  const lokal = ctLoad(), ada = {}; lokal.forEach(n => { ada[n.id] = 1; });
+  const ada = {}; ((S.d && S.d.catatan) || []).forEach(n => { ada[n.ID] = 1; });
   const ts = nowIso(); let tambah = 0, lewat = 0, rusak = 0, lain = 0; const baru = [];
   b.catatan.forEach(c => {
     if (!c || typeof c.id !== 'string' || !c.id || typeof c.teks !== 'string' || !c.teks.trim()) { rusak++; return; }
@@ -238,36 +229,45 @@ function ctImporTeks(teks, aid) {
     ada[c.id] = 1;
     const au = String(c.auditId || (b.audit && b.audit.id) || '');
     if (au !== aid) lain++;
-    baru.push({ id: c.id, auditId: au, waktu: c.waktu || ts, lokasi: String(c.lokasi || ''), kode: String(c.kode || ''), teks: c.teks, jadiTemuan: !!c.jadiTemuan, diimpor: ts });
+    if (c.jadiTemuan) { lewat++; return; }  // sudah jadi temuan → tidak dimunculkan lagi
+    if (!auditById(au)) { lain++; return; }
+    baru.push({ id: c.id, auditId: au, waktu: c.waktu || ts, lokasi: String(c.lokasi || ''), kode: String(c.kode || ''), teks: c.teks, oleh: S.user.email, olehNama: S.user.nama || S.user.email });
     tambah++;
   });
-  if (baru.length && !ctSave(lokal.concat(baru))) return;
-  toast('Impor selesai: ' + tambah + ' ditambah, ' + lewat + ' sudah ada' + (rusak ? ', ' + rusak + ' tidak valid' : '') + (lain ? '. ' + lain + ' catatan milik audit lain (tampil saat audit itu dipilih)' : '') + '.', tambah ? 'ok' : 'warn');
+  baru.forEach(n => save('Catatan', ctRek(n)));
+  toast('Impor selesai: ' + tambah + ' ditambah, ' + lewat + ' sudah ada' + (rusak ? ', ' + rusak + ' tidak valid' : '') + (lain ? '. ' + lain + ' catatan dilewati karena auditnya tidak ada / tidak Anda akses' : '') + '.', tambah ? 'ok' : 'warn');
   ctRenderDaftar(aid);
 }
-/* Hapus hanya catatan bertanda "sudah diekspor" di audit ini (catatan yang diubah setelah ekspor tidak ikut). */
-async function ctHapusDiekspor(aid) {
-  const target = ctOfAudit(aid).filter(n => n.diekspor); if (!target.length) return;
-  const ya = await confirmBox('Hapus catatan yang sudah diekspor', target.length + ' catatan akan dihapus dari perangkat ini. Pastikan berkas JSON sudah berhasil diimpor di laptop.', 'Hapus', 'crit');
-  if (ya) {
-    const ids = {}; target.forEach(n => { ids[n.id] = 1; });
-    if (ctSave(ctLoad().filter(n => !ids[n.id]))) toast(target.length + ' catatan dihapus.', 'ok');
-  }
-  catatanModal(); // kotak konfirmasi menutup modal catatan; buka lagi
-}
-
 function ctJadikanTemuan(id) {
-  const n = ctLoad().find(x => x.id === id); if (!n) return;
+  const n = ctOfAudit((curAudit() || {}).ID).find(x => x.id === id); if (!n) return;
   const ov = document.getElementById('ovl'); if (ov && ov._stopMic) ov._stopMic();
-  // catatan ditandai setelah temuan benar-benar tersimpan, lewat callback sederhana
+  // catatan dihilangkan setelah temuan benar-benar tersimpan (ctTandaiJadiTemuan dipanggil dari temuanModal)
   window._ctPendingNote = n.id;
   temuanModal({ kode: n.kode || '', lokasi: n.lokasi || '', uraian: n.teks });
 }
-/* dipanggil dari temuanModal setelah temuan tersimpan */
-function ctTandaiJadiTemuan() {
+/* dipanggil dari temuanModal setelah temuan tersimpan: catatan hilang dari daftar semua akun (baris server disimpan sebagai jejak, Status = Temuan) */
+function ctTandaiJadiTemuan(temuanId) {
   const id = window._ctPendingNote; if (!id) return;
   window._ctPendingNote = null;
-  ctSave(ctLoad().map(n => n.id === id ? Object.assign({}, n, { jadiTemuan: true }) : n));
+  const n = ((S.d && S.d.catatan) || []).find(x => x.ID === id); if (!n) return;
+  save('Catatan', ctRek(ctNorm(n), { Status: 'Temuan', TemuanID: temuanId || '' }));
+}
+
+/* ---------- migrasi sekali jalan: catatan lama di perangkat (≤ v2.7.x) → server ---------- */
+function ctMigrasi() {
+  if (!S.d || !S.user || !isR('LEAD', 'AUDITOR')) return;
+  const lama = ctLoad(); if (!lama.length) return;
+  const ada = {}; (S.d.catatan || []).forEach(n => { ada[n.ID] = 1; });
+  let kirim = 0, tinggal = [];
+  lama.forEach(n => {
+    if (!n || !n.id || !String(n.teks || '').trim()) return;                     // rusak: buang
+    if (!auditById(n.auditId)) { tinggal.push(n); return; }                      // audit belum terlihat: simpan di perangkat
+    if (n.jadiTemuan || ada[n.id]) return;                                       // sudah jadi temuan / sudah di server: hilang
+    save('Catatan', ctRek({ id: n.id, auditId: n.auditId, waktu: n.waktu || nowIso(), lokasi: n.lokasi || '', kode: n.kode || '', teks: n.teks, oleh: S.user.email, olehNama: S.user.nama || S.user.email, diubah: n.diubah || '' })); kirim++;
+  });
+  try { localStorage.setItem('iasmkp_catatan_cadangan_v27', JSON.stringify(lama)); } catch (e) { }   // cadangan terakhir sebelum dipindah
+  try { if (tinggal.length) localStorage.setItem(CT_KEY, JSON.stringify(tinggal)); else localStorage.removeItem(CT_KEY); } catch (e) { }
+  if (kirim) toast(kirim + ' catatan lama di perangkat ini dikirim ke server dan kini dibagikan ke tim.', 'ok', 6000);
 }
 
 /* ---------- notulen PDF: dicetak lewat dialog browser (Simpan sebagai PDF) ---------- */
@@ -281,7 +281,7 @@ function ctCetakPdf(a) {
   const bagian = kunci.map(key => {
     const k = key !== '-' ? krMap()[key] : null;
     const judul = k ? esc(k.Kode) + ' — ' + esc(k.Nama) : 'Tanpa butir terkait';
-    return '<h2>' + judul + '</h2>' + kel[key].map(n => '<div class="it"><div class="meta">' + esc(ctWaktu(n.waktu)) + (n.lokasi ? ' · ' + esc(n.lokasi) : '') + '</div><div>' + esc(n.teks).replace(/\n/g, '<br>') + '</div></div>').join('');
+    return '<h2>' + judul + '</h2>' + kel[key].map(n => '<div class="it"><div class="meta">' + esc(ctWaktu(n.waktu)) + (n.olehNama ? ' · ' + esc(n.olehNama) : '') + (n.lokasi ? ' · ' + esc(n.lokasi) : '') + '</div><div>' + esc(n.teks).replace(/\n/g, '<br>') + '</div></div>').join('');
   }).join('');
   const html = '<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Notulen Catatan Lapangan</title><style>' +
     'body{font-family:Arial,sans-serif;font-size:12pt;color:#000;margin:24px}h1{font-size:16pt;margin:0 0 4px}.sub{font-size:10pt;color:#444;margin-bottom:16px}' +

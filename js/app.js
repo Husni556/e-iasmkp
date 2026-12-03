@@ -48,7 +48,7 @@ const Q = { items: [], busy: false, timer: null };
 const TBL = {
   Audit: ['audits', 'ID'], Penugasan: ['penugasan', 'ID'], Temuan: ['temuan', 'ID'], Tindak_Lanjut: ['pica', 'ID'],
   Praktik_Baik: ['praktik', 'ID'], Pertemuan: ['pertemuan', 'ID'], Kehadiran: ['kehadiran', 'ID'], Respon_Audit: ['respon', 'ID'],
-  Bukti: ['bukti', 'ID'], M_Kriteria: ['kriteria', 'Kode']
+  Bukti: ['bukti', 'ID'], M_Kriteria: ['kriteria', 'Kode'], Catatan: ['catatan', 'ID']
 };
 
 /* ------------------------------ Jaringan (REST) ------------------------------ */
@@ -212,8 +212,10 @@ function applyLocal(t, r, del) {
     return;
   }
   const def = TBL[t]; if (!def) return;
+  if (!S.d[def[0]]) S.d[def[0]] = [];
+  // Catatan yang sudah jadi temuan (Status 'Temuan') dihapus dari daftar lokal
   const arr = S.d[def[0]], key = def[1], i = arr.findIndex(x => x[key] === r[key]);
-  if (del) { if (i > -1) arr.splice(i, 1); } else if (i > -1) Object.assign(arr[i], r); else arr.push(Object.assign({}, r));
+  if (del || (t === 'Catatan' && r.Status === 'Temuan')) { if (i > -1) arr.splice(i, 1); } else if (i > -1) Object.assign(arr[i], r); else arr.push(Object.assign({}, r));
   if (t === 'M_Kriteria') S._kr = null;
 }
 /** Optimistic: update UI SEKARANG, antre simpan ke server di latar belakang. */
@@ -244,7 +246,7 @@ window.addEventListener('beforeunload', () => { persistQ(); snapshot(); });
 
 /* ----------------------- Bootstrap & sinkronisasi ----------------------- */
 function ingest(data) {
-  S.d = data; S.user = data.user; S._kr = null; if (data.dv) S.dv = data.dv; if (!S.d.dokumen) S.d.dokumen = [];
+  S.d = data; S.user = data.user; S._kr = null; if (data.dv) S.dv = data.dv; if (!S.d.dokumen) S.d.dokumen = []; if (!S.d.catatan) S.d.catatan = [];
   const nn = {}; (data.penilaian || []).forEach(x => { (nn[x[0]] = nn[x[0]] || {})[x[1]] = { n: x[2], c: x[3] || '', s: x[6] ? 1 : 0, a: x[7] ? 1 : 0, al: x[8] || '' }; });
   S.nilai = nn; delete S.d.penilaian;
   try { brandFromParams(); } catch (e) { }
@@ -254,12 +256,13 @@ function ingest(data) {
   const ok = id => !!auditById(id);
   S.audit = ok(S.audit) ? S.audit : ok(sv) ? sv : ((S.d.audits.find(a => a.Status === 'Berjalan') || S.d.audits[S.d.audits.length - 1] || {}).ID || null);
   S.el = S.el || (S.d.elemen[0] && S.d.elemen[0].Kode);
+  setTimeout(() => { try { if (typeof ctMigrasi === 'function') ctMigrasi(); } catch (e) { } }, 600);  // v2.8: catatan lama di perangkat → server
 }
 async function resync(force) {
   const r = await api('bootstrap', force || !S.d ? { force: 1 } : { dv: S.dv }); if (r.code === 'AUTH') return sessionExpired();
   if (r.net) { setSync('offline'); return; }
   if (r.success && r.data.unchanged) { if (r.data.dv) S.dv = r.data.dv; if (r.data.user) { S.user = r.data.user; } snapshot(); return; }
-  if (r.success) { ingest(r.data); paintUser(); renderAll(); snapshot(); if (S.sync === 'offline') setSync('ok'); }
+  if (r.success) { ingest(r.data); paintUser(); renderAll(); snapshot(); if (S.sync === 'offline') setSync('ok'); if (typeof ctSegarkan === 'function') ctSegarkan(); }
 }
 /** Polling murah (aksi 'ver'): aktif 20 dtk, diam 60 dtk, berhenti saat tab tersembunyi / sedang mengetik / ada antrean. */
 let _lastAct = Date.now(), _pollT = null;
@@ -1136,7 +1139,7 @@ function temuanModal(opt) {
     // Kategori ikut di rekaman yang sama: server membaca data awal sekali per batch, jadi "simpan lalu ubah kategori" pada temuan baru ditolak.
     save('Temuan', Object.assign({}, rec, isR('LEAD') ? (kat ? { Kategori: kat, Status: kat === 'OFI' ? 'Closed' : 'Open' } : { Kategori: undefined }) : {}));
     files.forEach(f => uploadEvidence(f, { auditId: a.ID, temuanId: rec.ID, kode: k }));
-    if (typeof ctTandaiJadiTemuan === 'function') ctTandaiJadiTemuan();
+    if (typeof ctTandaiJadiTemuan === 'function') ctTandaiJadiTemuan(rec.ID);
     closeModal(); touch(); toast('Temuan ' + rec.Nomor + ' dicatat.', 'ok'); if (S.page !== 'temuan' && S.page !== 'checklist') go('temuan');
   };
 }
