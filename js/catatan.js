@@ -89,6 +89,7 @@ function catatanModal(opt) {
     '<div class="field"><label class="label">Catatan</label><textarea class="textarea" id="ctT" rows="5" placeholder="Tulis atau tekan mikrofon lalu bicara…"></textarea>' +
     '<div class="flex wrap" style="margin-top:8px;gap:8px"><button type="button" class="btn ghost sm" id="ctMic"' + (ctDikteSupport() ? '' : ' disabled') + '><span class="ms sm">mic</span><span id="ctMicTxt">Dikte suara</span></button><span class="sm" id="ctStatus"></span></div></div>' +
     '<div class="m-foot" style="justify-content:space-between"><button class="btn ghost" id="ctPdf"><span class="ms">picture_as_pdf</span>Unduh PDF notulen</button><button class="btn primary" id="ctSimpan"><span class="ms">save</span>Simpan catatan</button></div>' +
+    '<div id="ctLama"></div>' +
     '<div class="field" style="margin-top:8px"><label class="label">Catatan tersimpan di audit ini</label><div id="ctDaftar"></div></div>' +
     '</div>', { wide: true });
 
@@ -164,6 +165,9 @@ const CT_FORMAT = 'E-IASMKP-CATATAN';
 function ctRenderDaftar(aid) {
   const el = $('#ctDaftar'); if (!el) return;
   const list = ctOfAudit(aid);
+  const lm = $('#ctLama'), nl = ctLamaBelumTerkirim(aid).length;
+  if (lm) { lm.innerHTML = nl ? '<div class="banner warn"><span class="ms">cloud_off</span><div><b>' + nl + ' catatan lama di perangkat ini belum sampai ke server</b><span class="sm">Catatan aman di perangkat. Pastikan Kode.gs v2.8.0 sudah di-deploy (New version), lalu kirim ulang.</span></div><button type="button" class="btn sm primary" id="ctKirimLama">Kirim sekarang</button></div>' : '';
+    if (nl) $('#ctKirimLama').onclick = () => { ctMigrasi(true); toast('Mengirim… daftar diperbarui sebentar lagi.', 'ok'); setTimeout(ctSegarkan, 2500); }; }
   const bar = '<div class="flex wrap" style="gap:6px;margin-bottom:8px;align-items:center">' +
     '<button type="button" class="btn sm ghost" id="ctEks"><span class="ms sm">upload_file</span>Ekspor cadangan</button>' +
     '<button type="button" class="btn sm ghost" id="ctImp"><span class="ms sm">download</span>Impor catatan</button></div>';
@@ -253,21 +257,34 @@ function ctTandaiJadiTemuan(temuanId) {
   save('Catatan', ctRek(ctNorm(n), { Status: 'Temuan', TemuanID: temuanId || '' }));
 }
 
-/* ---------- migrasi sekali jalan: catatan lama di perangkat (≤ v2.7.x) → server ---------- */
-function ctMigrasi() {
-  if (!S.d || !S.user || !isR('LEAD', 'AUDITOR')) return;
-  const lama = ctLoad(); if (!lama.length) return;
+/* ---------- migrasi: catatan lama di perangkat (≤ v2.7.x) → server ----------
+   Salinan lokal DIHAPUS HANYA setelah server benar-benar menyimpannya (muncul di data server). Bila server menolak /
+   belum diperbarui / offline, catatan tetap aman di perangkat dan dicoba lagi (otomatis saat dibuka, atau tombol "Kirim sekarang"). */
+const CT_KEY_CAD = 'iasmkp_catatan_cadangan_v27';
+function ctLamaSemua() {
+  const m = {}; [CT_KEY, CT_KEY_CAD].forEach(k => { try { (JSON.parse(localStorage.getItem(k) || '[]') || []).forEach(n => { if (n && n.id && !m[n.id]) m[n.id] = n; }); } catch (e) { } });
+  return Object.keys(m).map(k => m[k]);
+}
+/** Catatan lama yang belum ada di server (dan belum jadi temuan) untuk audit tertentu. */
+function ctLamaBelumTerkirim(aid) {
+  const ada = {}; ((S.d && S.d.catatan) || []).forEach(n => { ada[n.ID] = 1; });
+  return ctLamaSemua().filter(n => String(n.teks || '').trim() && !n.jadiTemuan && !ada[n.id] && (!aid || n.auditId === aid) && auditById(n.auditId) && !ctMenunggu(n.id));
+}
+function ctMigrasi(paksa) {
+  if (!S.d || !S.user || !isR('LEAD', 'AUDITOR')) return 0;
   const ada = {}; (S.d.catatan || []).forEach(n => { ada[n.ID] = 1; });
-  let kirim = 0, tinggal = [];
-  lama.forEach(n => {
-    if (!n || !n.id || !String(n.teks || '').trim()) return;                     // rusak: buang
-    if (!auditById(n.auditId)) { tinggal.push(n); return; }                      // audit belum terlihat: simpan di perangkat
-    if (n.jadiTemuan || ada[n.id]) return;                                       // sudah jadi temuan / sudah di server: hilang
-    save('Catatan', ctRek({ id: n.id, auditId: n.auditId, waktu: n.waktu || nowIso(), lokasi: n.lokasi || '', kode: n.kode || '', teks: n.teks, oleh: S.user.email, olehNama: S.user.nama || S.user.email, diubah: n.diubah || '' })); kirim++;
-  });
-  try { localStorage.setItem('iasmkp_catatan_cadangan_v27', JSON.stringify(lama)); } catch (e) { }   // cadangan terakhir sebelum dipindah
-  try { if (tinggal.length) localStorage.setItem(CT_KEY, JSON.stringify(tinggal)); else localStorage.removeItem(CT_KEY); } catch (e) { }
-  if (kirim) toast(kirim + ' catatan lama di perangkat ini dikirim ke server dan kini dibagikan ke tim.', 'ok', 6000);
+  // 1) salinan lokal yang sudah ada di server / sudah jadi temuan boleh dibuang dari perangkat
+  let lokal = []; try { lokal = JSON.parse(localStorage.getItem(CT_KEY) || '[]') || []; } catch (e) { }
+  const sisa = lokal.filter(n => n && n.id && !ada[n.id] && !n.jadiTemuan);
+  // 2) kirim yang belum ada di server (sekali per sesi kecuali dipaksa)
+  const kirim = ctLamaBelumTerkirim();
+  if (!paksa && window._ctMigrasiSesi) { /* sudah dicoba sesi ini */ } else {
+    window._ctMigrasiSesi = true;
+    kirim.forEach(n => save('Catatan', ctRek({ id: n.id, auditId: n.auditId, waktu: n.waktu || nowIso(), lokasi: n.lokasi || '', kode: n.kode || '', teks: n.teks, oleh: S.user.email, olehNama: S.user.nama || S.user.email, diubah: n.diubah || '' })));
+    if (kirim.length) toast(kirim.length + ' catatan lama di perangkat ini dikirim ke server.', 'ok', 6000);
+  }
+  try { if (sisa.length) { localStorage.setItem(CT_KEY, JSON.stringify(sisa)); localStorage.setItem(CT_KEY_CAD, JSON.stringify(lokal.filter(n => n && n.id))); } else { localStorage.removeItem(CT_KEY); } } catch (e) { }
+  return kirim.length;
 }
 
 /* ---------- notulen PDF: dicetak lewat dialog browser (Simpan sebagai PDF) ---------- */
