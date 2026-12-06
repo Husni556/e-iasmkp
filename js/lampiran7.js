@@ -1,3 +1,4 @@
+/* E-IASMKP © 2026 Husni Syahuri. Hak cipta dilindungi; dilarang menyalin atau menyebarluaskan tanpa izin pembuat. */
 /* E-IASMKP v2.7.0 — Lampiran VII: Formulir Ketidaksesuaian dan Tindak Lanjut Ketidaksesuaian Audit.
  * Dibuat di browser (JSZip) langsung dari data temuan + PICA; tanpa server dan tanpa batas waktu eksekusi. Berjalan juga di Node (untuk uji).
  * Tata letak mengikuti formulir contoh (2 halaman per temuan, satu formulir per temuan, nomor NC dipakai bersama per sub-elemen).
