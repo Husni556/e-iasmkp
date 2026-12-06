@@ -1,4 +1,3 @@
-/* E-IASMKP © 2026 Husni Syahuri. Hak cipta dilindungi; dilarang menyalin atau menyebarluaskan tanpa izin pembuat. */
 /* Catatan Lapangan (v2.8): dikte suara bawaan browser, pencarian butir, notulen PDF lewat Cetak → Simpan sebagai PDF.
    Catatan disimpan di SERVER (sheet Catatan) dan dibagikan ke seluruh Lead/Auditor audit yang sama. Tetap local-first:
    perubahan langsung tampil dan masuk antrean sinkron yang sama dengan nilai/temuan, jadi bisa dipakai tanpa sinyal.

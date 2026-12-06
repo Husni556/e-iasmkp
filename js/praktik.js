@@ -1,4 +1,3 @@
-/* E-IASMKP © 2026 Husni Syahuri. Hak cipta dilindungi; dilarang menyalin atau menyebarluaskan tanpa izin pembuat. */
 /* E-IASMKP v2.7.1 — Usulan praktik baik otomatis + pilihan satu OFI per audit.
  * Dasar: sub-elemen yang SEMUA butirnya bernilai maksimum dan tidak punya temuan (Kritikal/Mayor/Minor/Draft).
  * Draf praktik baik diambil dari teks rubrik nilai tertinggi tiap butir -> hanya usulan, auditor mengedit sebelum menyimpan.

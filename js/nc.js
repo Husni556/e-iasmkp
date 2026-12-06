@@ -1,4 +1,3 @@
-/* E-IASMKP © 2026 Husni Syahuri. Hak cipta dilindungi; dilarang menyalin atau menyebarluaskan tanpa izin pembuat. */
 /* E-IASMKP v2.7.0 — Nomor ketidaksesuaian NC-KRT/MYR/MNR-nn.
  * Satu nomor per (sub-elemen, kategori); urut per kategori menurut urutan kriteria. DIHITUNG, tidak disimpan.
  * Salinan identik ada di backend (ncGrup_ di Kode.gs) — ubah keduanya bersamaan.

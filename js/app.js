@@ -1,4 +1,3 @@
-/* E-IASMKP © 2026 Husni Syahuri. Hak cipta dilindungi; dilarang menyalin atau menyebarluaskan tanpa izin pembuat. */
 /* =====================================================================
    E-IASMKP — Frontend statis (GitHub Pages) + REST API Google Apps Script
    SPA murni · optimistic UI · antrean idempoten (localStorage) · fetch dedupe ·
@@ -37,7 +36,6 @@ const KAT = { Kritikal: 'crit', Mayor: 'maj', Minor: 'min', OFI: 'info' };
 
 /* ------------------------------- State -------------------------------- */
 const S = {
-  pid: (function () { try { return JSON.parse(localStorage.getItem('iasmkp_pid')) || ''; } catch (e) { return ''; } })(), perusahaan: [], superadmin: false,
   token: null, user: null, d: null,         // d = data bootstrap
   nilai: {},                                // { auditId: { kode: {n, c, s} } }
   audit: null, page: 'dashboard', el: null, // audit aktif, halaman, elemen aktif (checklist)
@@ -45,8 +43,6 @@ const S = {
   openRows: {}, upl: [], sync: 'ok', loaded: false, dv: null
 };
 const Q = { items: [], busy: false, timer: null };
-/** v3.0.0 — kunci penyimpanan lokal dipisah per perusahaan (antrean, snapshot, audit aktif, status offline). */
-const LK = k => k + (S.pid ? '@' + S.pid : '');
 
 /* Tabel → kunci array di S.d dan kunci unik */
 const TBL = {
@@ -73,7 +69,6 @@ async function apiRaw(action, payload) {
     const res = await fetch(GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: action, token: S.token, payload: payload || {} }), signal: ctl.signal, redirect: 'follow' });
     const tx = await res.text(); let r = null; try { r = JSON.parse(tx); } catch (e) { }
     if (!r) return { success: false, net: true, message: 'Server membalas bukan JSON (HTTP ' + res.status + '): ' + String(tx).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) };
-    if (r.code === 'PILIH_PERUSAHAAN') { r.code = 'AUTH'; r.message = 'Sesi lama berakhir karena aplikasi diperbarui. Silakan masuk kembali.'; }   // token ≤ v2.9 belum terikat perusahaan
     return r;
   } catch (e) { return { success: false, net: true, message: e && e.name === 'AbortError' ? 'Server lambat merespons.' : 'Tidak terhubung ke server.' }; }
   finally { clearTimeout(tm); }
@@ -205,8 +200,8 @@ function canManage(a) {
 const canTemuan = () => isR('LEAD', 'AUDITOR');
 
 /* -------------------- Penyimpanan lokal (snapshot + antrean) -------------------- */
-const persistQ = () => { ls.set(LK('iasmkp_q'), Q.items); if (S.pid) ls.del('iasmkp_q'); };   // v3: antrean per perusahaan (salinan lama tanpa akhiran dibuang setelah dipindah)
-function snapshot() { if (!S.d) return; ls.set(LK('iasmkp_snap'), { user: S.user, d: S.d, nilai: S.nilai, audit: S.audit, dv: S.dv, pid: S.pid, t: Date.now() }); if (S.pid) ls.del('iasmkp_snap'); }
+const persistQ = () => ls.set('iasmkp_q', Q.items);
+function snapshot() { if (!S.d) return; ls.set('iasmkp_snap', { user: S.user, d: S.d, nilai: S.nilai, audit: S.audit, dv: S.dv, t: Date.now() }); }
 const snapSoon = debounce(snapshot, 700);
 
 /** Terapkan perubahan ke state lokal (dipakai untuk optimistic update & replay antrean). */
@@ -251,13 +246,13 @@ window.addEventListener('beforeunload', () => { persistQ(); snapshot(); });
 
 /* ----------------------- Bootstrap & sinkronisasi ----------------------- */
 function ingest(data) {
-  S.d = data; S.user = data.user; S._kr = null; if (data.aktif) { S.pid = data.aktif; ls.set('iasmkp_pid', S.pid); } if (data.perusahaan) S.perusahaan = data.perusahaan; S.superadmin = !!(data.user && data.user.superadmin); if (data.dv) S.dv = data.dv; if (!S.d.dokumen) S.d.dokumen = []; if (!S.d.catatan) S.d.catatan = [];
+  S.d = data; S.user = data.user; S._kr = null; if (data.dv) S.dv = data.dv; if (!S.d.dokumen) S.d.dokumen = []; if (!S.d.catatan) S.d.catatan = [];
   const nn = {}; (data.penilaian || []).forEach(x => { (nn[x[0]] = nn[x[0]] || {})[x[1]] = { n: x[2], c: x[3] || '', s: x[6] ? 1 : 0, a: x[7] ? 1 : 0, al: x[8] || '' }; });
   S.nilai = nn; delete S.d.penilaian;
   try { brandFromParams(); } catch (e) { }
   // replay perubahan yang belum terkirim di atas data server (agar tidak "kembali" sesaat)
   Q.items.forEach(it => { try { applyLocal(it.t, it.r, it.del); } catch (e) { } });
-  const sv = ls.get(LK('iasmkp_audit'));
+  const sv = ls.get('iasmkp_audit');
   const ok = id => !!auditById(id);
   S.audit = ok(S.audit) ? S.audit : ok(sv) ? sv : ((S.d.audits.find(a => a.Status === 'Berjalan') || S.d.audits[S.d.audits.length - 1] || {}).ID || null);
   S.el = S.el || (S.d.elemen[0] && S.d.elemen[0].Kode);
@@ -294,20 +289,19 @@ const NAV = [
   ['pica', 'Tindak Lanjut PICA', 'task_alt', ['ADMIN', 'LEAD', 'AUDITOR', 'AUDITEE', 'PJO']],
   ['laporan', 'Laporan Audit', 'description', ['ADMIN', 'LEAD', 'AUDITOR', 'PJO']],
   ['master', 'Master Data SMKP', 'database', ['ADMIN', 'LEAD', 'AUDITOR', 'PJO']],
-  ['users', 'Manajemen Pengguna', 'manage_accounts', ['ADMIN']],
-  ['perusahaan', 'Perusahaan', 'domain', ['ADMIN', 'LEAD', 'AUDITOR', 'AUDITEE', 'PJO'], () => !!S.superadmin]   // v3: khusus pemilik aplikasi
+  ['users', 'Manajemen Pengguna', 'manage_accounts', ['ADMIN']]
 ];
 function renderNav() {
-  $('#nav').innerHTML = NAV.filter(n => n[3].indexOf(role()) > -1 && (!n[4] || n[4]())).map(n =>
+  $('#nav').innerHTML = NAV.filter(n => n[3].indexOf(role()) > -1).map(n =>
     '<a data-pg="' + n[0] + '" tabindex="0" role="link"><span class="ms">' + n[2] + '</span><span class="truncate">' + n[1] + '</span>' + (n[0] === 'pica' ? picaBadge() : '') + '</a>').join('');
 }
 function picaBadge() { const n = overduePica().length; return n ? '<span class="badge">' + n + '</span>' : ''; }
-const REND = { dashboard: () => rDashboard(), jadwal: () => rJadwal(), checklist: () => rChecklist(), temuan: () => rTemuan(), pica: () => rPica(), laporan: () => rLaporan(), master: () => rMaster(), users: () => rUsers(), perusahaan: () => rPerusahaan() };
+const REND = { dashboard: () => rDashboard(), jadwal: () => rJadwal(), checklist: () => rChecklist(), temuan: () => rTemuan(), pica: () => rPica(), laporan: () => rLaporan(), master: () => rMaster(), users: () => rUsers() };
 
 /** Pindah halaman: tanpa server, tanpa reload. Render hanya bila data berubah (dirty). */
 function go(pg) {
   if (!S.d) return;
-  const ok = NAV.some(n => n[0] === pg && n[3].indexOf(role()) > -1 && (!n[4] || n[4]())); if (!ok) pg = 'dashboard';
+  const ok = NAV.some(n => n[0] === pg && n[3].indexOf(role()) > -1); if (!ok) pg = 'dashboard';
   S.page = pg;
   $$('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + pg));
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.pg === pg));
@@ -325,8 +319,8 @@ function renderAuditSel() {
 }
 
 /* ------------------------------ Login / Sesi ------------------------------ */
-function showLogin() { $('#app').hidden = true; if ($('#view-pilih')) { $('#view-pilih').hidden = true; $('#view-pilih').innerHTML = ''; } $('#view-login').hidden = false; $('#boot').hidden = true; closeModal(); $('#lgPass').value = ''; setTimeout(() => $('#lgEmail').focus(), 50); }
-function showApp() { if ($('#view-pilih')) { $('#view-pilih').hidden = true; $('#view-pilih').innerHTML = ''; } $('#view-login').hidden = true; $('#app').hidden = false; $('#boot').hidden = true; }
+function showLogin() { $('#app').hidden = true; $('#view-login').hidden = false; $('#boot').hidden = true; closeModal(); $('#lgPass').value = ''; setTimeout(() => $('#lgEmail').focus(), 50); }
+function showApp() { $('#view-login').hidden = true; $('#app').hidden = false; $('#boot').hidden = true; }
 /* ---- Identitas tampilan (nama, teks, logo) — diatur Admin di Master Data → Logo & identitas ---- */
 let BR = {};
 function applyBrand(b) {
@@ -340,7 +334,7 @@ function applyBrand(b) {
 }
 async function fetchBrand() {
   if (!GAS_OK()) return;
-  try { const r = await (await fetch(GAS_URL + '?action=branding' + (S.pid ? '&c=' + encodeURIComponent(S.pid) : ''), { cache: 'no-store' })).json(); if (r.success) { BR = {}; applyBrand(r.data); ls.set('iasmkp_brand', r.data); } } catch (e) { }
+  try { const r = await (await fetch(GAS_URL + '?action=branding', { cache: 'no-store' })).json(); if (r.success) { BR = {}; applyBrand(r.data); ls.set('iasmkp_brand', r.data); } } catch (e) { }
 }
 function brandFromParams() {
   if (!S.d || !S.d.params || !S.d.params.NAMA_PERUSAHAAN) return;
@@ -375,7 +369,6 @@ function paintUser() {
   const u = S.user; $('#uName').textContent = u.nama; $('#uRole').textContent = ROLE_LABEL[u.role] || u.role;
   $('#uAvatar').textContent = String(u.nama || '?').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
   $('#btnQuickNC').hidden = !canTemuan(); $('#btnCatatan').hidden = !canTemuan();
-  if (typeof paintCo === 'function') paintCo();
 }
 async function doLogin(e) {
   e.preventDefault(); const em = $('#lgEmail').value.trim(), pw = $('#lgPass').value, err = $('#lgErr'), btn = $('#lgBtn');
@@ -384,12 +377,8 @@ async function doLogin(e) {
   const r = await api('login', { email: em, password: pw });
   btn.disabled = false; btn.innerHTML = '<span class="ms">login</span><span>Masuk</span>';
   if (!r.success) { err.textContent = r.message || 'Gagal masuk.'; err.hidden = false; return; }
-  S.token = r.data.token; TOK.set(S.token); S.dv = null; S.user = r.data.user; S.perusahaan = r.data.perusahaan || []; S.superadmin = !!r.data.superadmin;
-  if (!r.data.aktif) { pilihUI(); if (r.data.user.mustChange) setTimeout(() => pwModal(true), 400); return; }   // v3: akun di beberapa perusahaan → pilih dahulu
-  S.pid = r.data.aktif; ls.set('iasmkp_pid', S.pid);
-  const qs = ls.get(LK('iasmkp_q')), lama = ls.get('iasmkp_q'); Q.items = qs || lama || []; persistQ();   // salinan antrean tanpa akhiran (≤ v2.9) diadopsi sekali
-  const old = ls.get(LK('iasmkp_snap')) || ls.get('iasmkp_snap'); if (old && old.user && lc(old.user.email) !== lc(S.user.email)) { ls.del(LK('iasmkp_snap')); ls.del('iasmkp_snap'); ls.del(LK('iasmkp_offready')); Q.items = []; persistQ(); }
-  BR = {}; fetchBrand();
+  S.token = r.data.token; TOK.set(S.token); S.dv = null; S.user = r.data.user;
+  const old = ls.get('iasmkp_snap'); if (old && old.user && lc(old.user.email) !== lc(S.user.email)) { ls.del('iasmkp_snap'); ls.del('iasmkp_offready'); Q.items = []; persistQ(); }
   $('#boot').hidden = false; await loadData(true);
   if (r.data.user.mustChange) setTimeout(() => pwModal(true), 400);
 }
@@ -402,7 +391,7 @@ async function loadData(fresh) {
 }
 async function logout() {
   if (pendTotal()) { const ok = await confirmBox('Perubahan belum terkirim', 'Masih ada ' + Q.items.length + ' perubahan dan ' + waitFoto() + ' foto menunggu sinkron. Keluar sekarang menyimpannya di perangkat ini sampai Anda masuk lagi dengan akun yang sama; jangan hapus data browser.', 'Keluar', 'orange'); if (!ok) return; }
-  await api('logout'); clearTimeout(_pollT); S.token = null; TOK.del(); ss.del('iasmkp_pg'); ls.del(LK('iasmkp_snap')); ls.del(LK('iasmkp_offready')); S.d = null; S.perusahaan = []; S.superadmin = false; showLogin();
+  await api('logout'); clearTimeout(_pollT); S.token = null; TOK.del(); ss.del('iasmkp_pg'); ls.del('iasmkp_snap'); ls.del('iasmkp_offready'); S.d = null; showLogin();
 }
 function pwModal(force) {
   const ov = openModal(mHead('Ganti kata sandi', 'key') + '<div class="m-body">' + (force ? '<div class="banner"><span class="ms">info</span><div>Akun Anda memakai kata sandi sementara. Buat kata sandi baru (min. 8 karakter).</div></div>' : '') +
@@ -492,7 +481,7 @@ async function flushUploads() {
 }
 setInterval(() => { if (S.token && navigator.onLine !== false && document.visibilityState === 'visible') flushUploads(); }, 20000);
 async function loadPendingUploads() {
-  const me = lc((S.user || {}).email || ((ls.get(LK('iasmkp_snap')) || {}).user || {}).email); if (!me) return;
+  const me = lc((S.user || {}).email || ((ls.get('iasmkp_snap') || {}).user || {}).email); if (!me) return;
   (await UQ.all()).filter(r => r.user === me).forEach(rec => { if (!S.upl.some(x => x.id === rec.id)) S.upl.push({ id: rec.id, name: rec.name, preview: rec.preview, st: 'wait', ctx: rec.ctx }); });
   if (waitFoto()) { setSync(navigator.onLine === false ? 'offline' : S.sync); flushUploads(); }
 }
@@ -500,7 +489,7 @@ async function loadPendingUploads() {
 /** Tampilan tombol "Siapkan offline": idle (belum), busy (proses), ok (siap, dengan jam), warn (belum lengkap). */
 function paintOffBtn(st) {
   const b = $('#btnOffline'); if (!b) return;
-  const r = ls.get(LK('iasmkp_offready')) || null, hh = r && r.ts ? new Date(r.ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace('.', ':') : '';
+  const r = ls.get('iasmkp_offready') || null, hh = r && r.ts ? new Date(r.ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace('.', ':') : '';
   const usang = r && r.ts && Date.now() - r.ts > 12 * 3600e3;
   st = st || (!r ? 'idle' : !r.ok ? 'warn' : usang ? 'stale' : 'ok');
   const M = { idle: ['cloud_download', 'Siapkan offline', '', 'Simpan data audit di perangkat ini agar bisa dipakai tanpa sinyal'],
@@ -520,8 +509,8 @@ async function prepOffline() {
     let persist = null; try { if (navigator.storage && navigator.storage.persist) persist = await navigator.storage.persist(); } catch (e) { }
     let sw = false; try { sw = !!(navigator.serviceWorker && await navigator.serviceWorker.getRegistration()); } catch (e) { }
     const a = curAudit(), nT = a ? S.d.temuan.filter(t => t.AuditID === a.ID).length : 0, nB = a ? Object.keys(S.nilai[a.ID] || {}).length : 0;
-    const snapOk = !!ls.get(LK('iasmkp_snap')), ok = !!S.d && sw && snapOk, info = a ? a.Nama + ' (' + nB + ' butir, ' + nT + ' temuan)' : '';
-    ls.set(LK('iasmkp_offready'), { ts: Date.now(), ok: ok, info: ok ? info : (sw ? 'data belum tersimpan' : 'aplikasi belum tersimpan, buka ulang dengan sinyal') });
+    const snapOk = !!ls.get('iasmkp_snap'), ok = !!S.d && sw && snapOk, info = a ? a.Nama + ' (' + nB + ' butir, ' + nT + ' temuan)' : '';
+    ls.set('iasmkp_offready', { ts: Date.now(), ok: ok, info: ok ? info : (sw ? 'data belum tersimpan' : 'aplikasi belum tersimpan, buka ulang dengan sinyal') });
     paintOffBtn();
     const row = (v, t) => '<div style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><span class="ms" style="color:' + (v ? '#14653A' : '#B25E00') + '">' + (v ? 'check_circle' : 'error') + '</span><div>' + t + '</div></div>';
     await confirmBox(ok ? 'Siap dipakai offline' : 'Belum sepenuhnya siap',
@@ -529,7 +518,7 @@ async function prepOffline() {
       row(sw, 'Aplikasi tersimpan (bisa dibuka tanpa sinyal)' + (sw ? '' : '<br><span class="muted sm">Buka ulang aplikasi dengan sinyal sekali lagi.</span>')) +
       row(persist === true, 'Penyimpanan permanen' + (persist === true ? '' : '<br><span class="muted sm">' + (persist === null ? 'Tidak didukung peramban ini.' : 'Belum diberikan peramban; pasang aplikasi ke layar utama agar lebih awet.') + '</span>')) +
       '<div class="muted sm" style="margin-top:10px">Saat sinyal hilang, tanda di atas berubah menjadi <b>Offline</b>. Perubahan dan foto tersimpan di perangkat lalu terkirim otomatis saat sinyal kembali.</div>', 'Mengerti');
-  } catch (e) { ls.set(LK('iasmkp_offready'), { ts: Date.now(), ok: false, info: (e && e.message) || 'galat' }); paintOffBtn(); }
+  } catch (e) { ls.set('iasmkp_offready', { ts: Date.now(), ok: false, info: (e && e.message) || 'galat' }); paintOffBtn(); }
 }
 function evidenceOf(ctx) { return S.d.bukti.filter(b => (ctx.temuanId ? b.TemuanID === ctx.temuanId : (b.AuditID === ctx.auditId && b.Kode === ctx.kode && !b.TemuanID)) && (!ctx.tindakId || b.TindakID === ctx.tindakId)); }
 function evidenceHtml(ctx, canAdd) {
@@ -733,7 +722,7 @@ async function hapusAuditById(id) {
   const a = S.d.audits.find(x => x.ID === id); if (!a || !isR('ADMIN')) return;
   const n = window.prompt('PINDAHKAN AUDIT KE TEMPAT SAMPAH\n\nAudit tidak terlihat oleh siapa pun selain Admin, tetapi datanya utuh dan bisa dipulihkan dari "Tempat sampah" di halaman ini.\n\nKetik nama audit persis untuk melanjutkan:\n' + a.Nama); if (n === null) return;
   const r = await api('hapusAudit', { id: a.ID, konfirmasi: n });
-  if (r.success) { if (S.audit === a.ID) { S.audit = null; ls.set(LK('iasmkp_audit'), ''); } closeModal(); await resync(true); renderAuditSel(); toast('Audit dipindah ke tempat sampah. Bisa dipulihkan.', 'ok', 5000); } else toast(r.message, 'err', 6000);
+  if (r.success) { if (S.audit === a.ID) { S.audit = null; ls.set('iasmkp_audit', ''); } closeModal(); await resync(true); renderAuditSel(); toast('Audit dipindah ke tempat sampah. Bisa dipulihkan.', 'ok', 5000); } else toast(r.message, 'err', 6000);
 }
 async function pulihkanAuditById(id) {
   const r = await api('pulihkanAudit', { id }); if (r.success) { await resync(true); renderAuditSel(); toast(r.message, 'ok'); } else toast(r.message, 'err');
@@ -759,7 +748,7 @@ function auditActions(x) {
   if (isR('ADMIN')) b += '<button class="btn sm ghost" style="color:var(--crit)" data-id="' + esc(x.ID) + '" onclick="hapusAuditById(this.dataset.id)"><span class="ms sm">delete</span>Hapus</button>';
   return b;
 }
-function pickAudit(id) { S.audit = id; ls.set(LK('iasmkp_audit'), id); renderAuditSel(); touch(); }
+function pickAudit(id) { S.audit = id; ls.set('iasmkp_audit', id); renderAuditSel(); touch(); }
 async function setAuditStatus(id, to, extra) {
   const a = auditById(id); if (!a) return; const old = a.Status; let p = { id, status: to };
   if (to === 'Review') { const ok = await confirmBox('Kirim ke Review?', 'Nilai akan <b>dikunci</b>. Hanya Lead Auditor yang dapat membukanya kembali (tercatat di log).', 'Kirim ke Review', 'orange'); if (!ok) return; }
@@ -773,14 +762,8 @@ async function setAuditStatus(id, to, extra) {
   }
   if (r.success) toast('Status audit: ' + to, 'ok'); else { a.Status = old; touch(); toast(r.message || 'Gagal mengubah status.', 'err', 5000); }
 }
-const SITE_F = ['NamaSite', 'AlamatSite', 'JumlahPekerja', 'PeriodeTinjauan', 'PengesahInternal', 'PengesahEksternal', 'Distribusi'];
 function auditModal(id) {
-  const a = id ? auditById(id) : {};
-  // audit baru: data site disalin dari audit terakhir (biasanya site yang sama); periode tinjauan tidak ikut disalin
-  const siteDari = id ? null : S.d.audits.filter(x => SITE_F.some(f => String(x[f] || '').trim())).sort((x, y) => String(y.TglDibuat || '').localeCompare(String(x.TglDibuat || '')))[0] || null;
-  const site = {}; SITE_F.forEach(f => { site[f] = id ? (a[f] || '') : (siteDari && f !== 'PeriodeTinjauan' ? siteDari[f] || '' : ''); });
-  const siteTerisi = SITE_F.some(f => String(site[f] || '').trim());   // terbuka bila ada isinya (juga yang disalin ke audit baru)
-  const ov = openModal(mHead(id ? 'Ubah audit' : 'Audit baru', 'event') + '<div class="m-body">' +
+  const a = id ? auditById(id) : {}, ov = openModal(mHead(id ? 'Ubah audit' : 'Audit baru', 'event') + '<div class="m-body">' +
     '<div class="field"><label class="label">Nama audit *</label><input class="input" id="auN" value="' + esc(a.Nama || '') + '" placeholder="Audit Internal SMKP 2026"></div>' +
     '<div class="grid g2"><div class="field"><label class="label">Tahun</label><input class="input" id="auY" type="number" inputmode="numeric" value="' + esc(a.Tahun || new Date().getFullYear()) + '"></div><div class="field"><label class="label">Jenis</label><select class="select" id="auJ"><option>Internal</option><option' + (a.Jenis === 'Eksternal' ? ' selected' : '') + '>Eksternal</option></select></div></div>' +
     '<div class="grid g2"><div class="field"><label class="label">Tanggal mulai</label><input class="input" id="auM" type="date" value="' + esc(a.TglMulai || '') + '"></div><div class="field"><label class="label">Tanggal selesai</label><input class="input" id="auS" type="date" value="' + esc(a.TglSelesai || '') + '"></div></div>' +
@@ -789,14 +772,6 @@ function auditModal(id) {
     '<div class="field"><label class="label">Departemen auditee</label><textarea class="textarea" id="auD" rows="4" placeholder="Satu departemen per baris, mis.&#10;HSE&#10;SOD_MNTC">' + esc(a.DeptAuditee || '') + '</textarea><div class="hint">Daftar ini yang muncul sebagai pilihan di form temuan audit ini. Departemen baru yang diketik di temuan tetap diterima.</div>' +
     '<div class="sm muted" style="margin-top:6px">Tambah dari akun auditee:</div><div class="flex wrap" id="auDAkun" style="gap:6px;margin-top:4px"></div>' +
     '<div class="flex wrap" style="gap:6px;margin-top:8px;align-items:center"><select class="select" id="auDSalin" style="max-width:260px" aria-label="Salin dari audit"><option value="">Salin dari audit lain…</option>' + S.d.audits.filter(x => x.ID !== a.ID && deptList(x.DeptAuditee).length).map(x => '<option value="' + esc(x.ID) + '">' + esc(x.Nama) + ' (' + deptList(x.DeptAuditee).length + ')</option>').join('') + '</select><button type="button" class="btn sm ghost" id="auDSalinGo">Salin</button></div></div>' +
-    '<details class="field"' + (siteTerisi ? ' open' : '') + '><summary class="label" style="cursor:pointer">Data site &amp; pengesah laporan</summary>' +
-    '<div class="hint" style="margin:4px 0 8px">' + (id ? 'Dipakai pada laporan audit ini.' : (siteDari ? 'Disalin dari audit sebelumnya (' + esc(siteDari.Nama) + '). Ubah bila berbeda.' : 'Dipakai pada laporan audit ini.')) + '</div>' +
-    '<div class="field"><label class="label">Nama site / klien</label><input class="input" id="auSite" maxlength="200" value="' + esc(site.NamaSite || '') + '" placeholder="mis. PT Kaltim Prima Coal"></div>' +
-    '<div class="field"><label class="label">Alamat site office</label><textarea class="textarea" id="auSiteAl" rows="2" placeholder="Kosong = memakai alamat perusahaan">' + esc(site.AlamatSite || '') + '</textarea></div>' +
-    '<div class="grid g2"><div class="field"><label class="label">Jumlah tenaga kerja</label><input class="input" id="auPek" inputmode="numeric" value="' + esc(site.JumlahPekerja || '') + '"></div><div class="field"><label class="label">Periode tinjauan</label><input class="input" id="auPer" value="' + esc(site.PeriodeTinjauan || '') + '" placeholder="28 Desember 2024 s.d. 7 Desember 2025"></div></div>' +
-    '<div class="field"><label class="label">Diketahui oleh &mdash; internal</label><textarea class="textarea" id="auPI" rows="2" placeholder="Satu baris per orang: Nama | Jabatan">' + esc(site.PengesahInternal || '') + '</textarea></div>' +
-    '<div class="field"><label class="label">Diketahui oleh &mdash; pihak klien</label><textarea class="textarea" id="auPE" rows="2" placeholder="Satu baris per orang: Nama | Jabatan">' + esc(site.PengesahEksternal || '') + '</textarea></div>' +
-    '<div class="field"><label class="label">Distribusi laporan</label><textarea class="textarea" id="auDist" rows="2" placeholder="Satu baris per penerima">' + esc(site.Distribusi || '') + '</textarea></div></details>' +
     '<div class="field"><label class="label">Jumlah lokasi yang diaudit</label><input class="input" id="auJL" type="number" inputmode="numeric" min="0" value="' + esc(a.JumlahLokasi || '') + '"><div class="hint">Dipakai aturan Mayor: temuan minor pada satu sub-elemen di &gt; 30% lokasi.</div></div></div>' +
     '<div class="m-foot">' + (id && isR('ADMIN') ? '<button class="btn ghost" id="auDel" style="margin-right:auto;color:var(--crit)"><span class="ms sm">delete</span>Hapus audit ini</button>' : '') + '<button class="btn ghost" onclick="closeModal()">Batal</button><button class="btn primary" id="auGo">Simpan</button></div>', { wide: true });
   if ($('#auDel', ov)) $('#auDel', ov).onclick = () => hapusAuditById(a.ID);
@@ -809,9 +784,9 @@ function auditModal(id) {
   $('#auGo', ov).onclick = async () => {
     const nama = $('#auN').value.trim(); if (!nama) { toast('Nama audit wajib diisi.', 'err'); return; }
     if (a.ID && a.Status === 'Berjalan' && !(await confirmBox('Audit sedang berjalan', 'Perubahan ini langsung berlaku untuk seluruh tim dan auditee pada audit <b>' + esc(a.Nama) + '</b>. Lanjutkan menyimpan?', 'Simpan perubahan', 'orange'))) return;
-    const rec = { ID: a.ID || uid(), Nama: nama, Tahun: Number($('#auY').value) || new Date().getFullYear(), Jenis: $('#auJ').value, TglMulai: $('#auM').value, TglSelesai: $('#auS').value, TglPembukaan: $('#auB').value, TglPenutupan: $('#auT').value, LingkupLokasi: $('#auL').value.trim(), DeptAuditee: $('#auD').value.trim(), NamaSite: $('#auSite').value.trim(), AlamatSite: $('#auSiteAl').value.trim(), JumlahPekerja: $('#auPek').value.trim(), PeriodeTinjauan: $('#auPer').value.trim(), PengesahInternal: $('#auPI').value.trim(), PengesahEksternal: $('#auPE').value.trim(), Distribusi: $('#auDist').value.trim(), JumlahLokasi: Number($('#auJL').value) || 0 };
+    const rec = { ID: a.ID || uid(), Nama: nama, Tahun: Number($('#auY').value) || new Date().getFullYear(), Jenis: $('#auJ').value, TglMulai: $('#auM').value, TglSelesai: $('#auS').value, TglPembukaan: $('#auB').value, TglPenutupan: $('#auT').value, LingkupLokasi: $('#auL').value.trim(), DeptAuditee: $('#auD').value.trim(), JumlahLokasi: Number($('#auJL').value) || 0 };
     if (!a.ID) { rec.Status = 'Draft'; rec.DibuatOleh = S.user.email; rec.TglDibuat = nowIso(); }
-    save('Audit', rec); if (!a.ID) { S.audit = rec.ID; ls.set(LK('iasmkp_audit'), rec.ID); } closeModal(); renderAuditSel(); touch(); toast('Audit disimpan.', 'ok');
+    save('Audit', rec); if (!a.ID) { S.audit = rec.ID; ls.set('iasmkp_audit', rec.ID); } closeModal(); renderAuditSel(); touch(); toast('Audit disimpan.', 'ok');
   };
 }
 function penModal(id) {
@@ -1385,7 +1360,7 @@ function hadirModal(j) {
 /* ============================== MASTER DATA ============================== */
 const PARAM_META = [
   ['AMBANG_MAYOR_SKOR', 'Ambang Mayor — nilai sub-elemen (% dari maksimum)', 1], ['AMBANG_MAYOR_LOKASI', 'Ambang Mayor — temuan minor di satu sub-elemen (% lokasi)', 1], ['TENGGAT_HARI', 'Tenggat tindak lanjut (hari setelah penutupan audit)', 1],
-  ['NAMA_PERUSAHAAN', 'Nama perusahaan', 0], ['ALAMAT_PERUSAHAAN', 'Alamat', 0], ['NO_IUJP', 'Nomor IUJP', 0], ['PJO_NAMA', 'Nama PJO (pengesah laporan)', 0], ['KOTA_LAPORAN', 'Kota penandatanganan laporan', 0], ['URL_FRONTEND', 'URL aplikasi di GitHub Pages (untuk tautan verifikasi dokumen)', 0], ['TEMPLATE_DOC_ID', 'ID Google Docs template (cadangan; template .docx diunggah di menu Laporan)', 0]
+  ['NAMA_PERUSAHAAN', 'Nama perusahaan', 0], ['ALAMAT_PERUSAHAAN', 'Alamat', 0], ['NO_IUJP', 'Nomor IUJP', 0], ['PJO_NAMA', 'Nama PJO (pengesah laporan)', 0], ['KOTA_LAPORAN', 'Kota penandatanganan laporan', 0], ['URL_FRONTEND', 'URL aplikasi di GitHub Pages (untuk tautan verifikasi dokumen)', 0], ['NAMA_SITE', 'Nama site / klien tempat audit (mis. PT Kaltim Prima Coal)', 0], ['ALAMAT_SITE', 'Alamat site office (kosong = sama dengan alamat perusahaan)', 0], ['JUMLAH_PEKERJA', 'Jumlah tenaga kerja di site', 0], ['PERIODE_TINJAUAN', 'Periode tinjauan (mis. 28 Desember 2024 sampai dengan 7 Desember 2025)', 0], ['PENGESAH_INTERNAL', 'Diketahui oleh — internal (satu baris per orang: Nama | Jabatan)', 0, 'ta'], ['PENGESAH_EKSTERNAL', 'Diketahui oleh — pihak klien (satu baris per orang: Nama | Jabatan)', 0, 'ta'], ['DISTRIBUSI', 'Distribusi laporan (satu baris per penerima)', 0, 'ta'], ['TEMPLATE_DOC_ID', 'ID Google Docs template (cadangan; template .docx diunggah di menu Laporan)', 0]
 ];
 function rMaster() {
   const el = $('#page-master'), f = S.filters.m, adm = isR('ADMIN');
@@ -1402,7 +1377,7 @@ function paintMaster() {
     b.innerHTML = '<div class="card table-wrap"><table class="t"><thead><tr><th>Kode</th><th>Elemen</th><th>Bobot</th><th>Butir dinilai</th><th>Nilai maks.</th></tr></thead><tbody>' + S.d.elemen.map(e => { const ks = unitKr().filter(k => k.Elemen === e.Kode && !k.NA); return '<tr><td class="b">' + esc(e.Kode) + '</td><td>' + esc(e.Nama) + '</td><td class="num">' + f0(e.Bobot * 100) + '%</td><td class="num">' + ks.length + '</td><td class="num">' + ks.reduce((s, k) => s + k.NilaiMaks, 0) + '</td></tr>'; }).join('') + '</tbody><tfoot><tr><td></td><td class="b">Total bobot</td><td class="b num">' + f0(tot * 100) + '%</td><td></td><td></td></tr></tfoot></table></div><div class="muted sm mt8" style="margin-top:8px">Bobot elemen mengikuti Kepdirjen dan dikunci (hanya baca).</div>'; return;
   }
   if (f.tab === 'param') {
-    b.innerHTML = '<div class="banner info" style="margin-bottom:12px"><span class="ms">info</span><div><b>Data site, pengesah, dan distribusi laporan kini diisi per audit.</b><span class="sm">Buka Jadwal &amp; Penugasan &rarr; Ubah audit &rarr; bagian <i>Data site &amp; pengesah laporan</i>. Parameter di sini khusus untuk perusahaan ini.</span></div></div><div class="card"><div class="rowlist">' + PARAM_META.map(m => '<div class="field"><label class="label">' + esc(m[1]) + (m[2] ? ' <span class="chip maj" style="margin-left:6px"><span class="ms sm">lock</span>Regulasi</span>' : '') + '</label><div class="flex">' + (m[3] === 'ta' ? '<textarea class="textarea" rows="3" data-k="' + m[0] + '"' + (adm ? '' : ' disabled') + '>' + esc(P(m[0])) + '</textarea>' : '<input class="input" data-k="' + m[0] + '" value="' + esc(P(m[0])) + '"' + (adm ? '' : ' disabled') + '>') + (adm ? '<button class="btn sm primary" data-k="' + m[0] + '" data-l="' + m[2] + '" onclick="saveParam(this)">Simpan</button>' : '') + '</div></div>').join('') + '</div></div>'; return;
+    b.innerHTML = '<div class="card"><div class="rowlist">' + PARAM_META.map(m => '<div class="field"><label class="label">' + esc(m[1]) + (m[2] ? ' <span class="chip maj" style="margin-left:6px"><span class="ms sm">lock</span>Regulasi</span>' : '') + '</label><div class="flex">' + (m[3] === 'ta' ? '<textarea class="textarea" rows="3" data-k="' + m[0] + '"' + (adm ? '' : ' disabled') + '>' + esc(P(m[0])) + '</textarea>' : '<input class="input" data-k="' + m[0] + '" value="' + esc(P(m[0])) + '"' + (adm ? '' : ' disabled') + '>') + (adm ? '<button class="btn sm primary" data-k="' + m[0] + '" data-l="' + m[2] + '" onclick="saveParam(this)">Simpan</button>' : '') + '</div></div>').join('') + '</div></div>'; return;
   }
   if (f.tab === 'brand' && adm) { paintBrand(b); return; }
   if (f.tab === 'impor' && adm) { paintImpor(b); return; }
@@ -1512,7 +1487,6 @@ function wire() {
   $('#auditSel').onchange = function () { if (this.value && auditById(this.value)) pickAudit(this.value); };
   $('#btnQuickNC').onclick = () => temuanModal();
   $('#btnCatatan').onclick = () => catatanModal();
-  if ($('#btnCo')) $('#btnCo').onclick = () => gantiCoModal();
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.token && S.d) { _lastAct = Date.now(); pollVer(); } });
   window.addEventListener('online', () => { if (S.token && S.d) pollVer(); });
 }
@@ -1521,10 +1495,10 @@ function wire() {
   const start = () => {
     wire(); setTheme(th); initPwa(); warmUp(); applyBrand(ls.get('iasmkp_brand')); fetchBrand();
     if (publicRoute()) return;
-    S.token = TOK.get(); Q.items = ls.get(LK('iasmkp_q')) || (S.pid ? [] : ls.get('iasmkp_q')) || []; loadPendingUploads();
-    const snap = ls.get(LK('iasmkp_snap')) || (S.pid ? null : ls.get('iasmkp_snap'));
+    S.token = TOK.get(); Q.items = ls.get('iasmkp_q') || []; loadPendingUploads();
+    const snap = ls.get('iasmkp_snap');
     if (S.token && snap && snap.d && snap.user) {      // render instan dari cache lokal, lalu segarkan di latar belakang
-      if (snap.pid) S.pid = snap.pid; S.d = snap.d; S.user = snap.user; S.perusahaan = S.perusahaan.length ? S.perusahaan : ((snap.d && snap.d.perusahaan) || []); S.superadmin = !!(snap.user && snap.user.superadmin); S.nilai = snap.nilai || {}; S.audit = snap.audit; S.dv = snap.dv || null; if (!S.d.dokumen) S.d.dokumen = []; Q.items.forEach(it => { try { applyLocal(it.t, it.r, it.del); } catch (e) { } });
+      S.d = snap.d; S.user = snap.user; S.nilai = snap.nilai || {}; S.audit = snap.audit; S.dv = snap.dv || null; if (!S.d.dokumen) S.d.dokumen = []; Q.items.forEach(it => { try { applyLocal(it.t, it.r, it.del); } catch (e) { } });
       S.page = ss.get('iasmkp_pg') || 'dashboard'; paintUser(); showApp(); renderAll(); setSync(Q.items.length ? 'pending' : 'ok');
       resync(true).then(() => { if (Q.items.length) flush(); pollVer(); }); return;  // selalu ambil data segar sekali per pembukaan (salinan lokal bisa usang)
     }
@@ -1554,13 +1528,13 @@ function initPwa() {
 }
 /** Rute publik #/verifikasi/KODE — tanpa login. */
 function publicRoute() {
-  const m = String(location.hash || '').match(/^#\/verifikasi\/?([A-Za-z0-9-]*)(?:\/([A-Za-z0-9_-]+))?/); if (!m) return false;
+  const m = String(location.hash || '').match(/^#\/verifikasi\/?([A-Za-z0-9-]*)/); if (!m) return false;
   $('#boot').hidden = true; $('#app').hidden = true; $('#view-login').hidden = true; $('#view-verif').hidden = false;
   const inp = $('#vfKode'), out = $('#vfOut'); inp.value = m[1] || '';
   const go = async () => {
     const kode = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (kode.length !== 20) { out.innerHTML = '<div class="banner warn"><span class="ms">info</span><div>Kode verifikasi terdiri dari 20 karakter.</div></div>'; return; }
     out.innerHTML = '<div class="muted"><span class="spin" style="width:16px;height:16px;border-width:2px"></span> Memeriksa…</div>';
-    let r; try { r = await (await fetch(GAS_URL + '?action=verifikasi&kode=' + encodeURIComponent(kode) + (m[2] ? '&c=' + encodeURIComponent(m[2]) : ''))).json(); } catch (e) { out.innerHTML = '<div class="banner crit"><span class="ms">error</span><div>Tidak dapat terhubung ke server verifikasi.</div></div>'; return; }
+    let r; try { r = await (await fetch(GAS_URL + '?action=verifikasi&kode=' + encodeURIComponent(kode))).json(); } catch (e) { out.innerHTML = '<div class="banner crit"><span class="ms">error</span><div>Tidak dapat terhubung ke server verifikasi.</div></div>'; return; }
     if (!r.success) { out.innerHTML = '<div class="banner crit"><span class="ms">cancel</span><div><b>Tidak valid.</b> ' + esc(r.message) + '</div></div>'; return; }
     const d = r.data, okk = d.valid;
     out.innerHTML = '<div class="banner ' + (okk ? 'ok' : 'crit') + '"><span class="ms">' + (okk ? 'verified' : 'gpp_bad') + '</span><div><strong>' + (okk ? 'DOKUMEN ASLI — TERBIT' : 'TIDAK VALID — ' + esc(d.status)) + '</strong>' + (d.catatan ? '<br>' + esc(d.catatan) : '') + '</div></div>' +

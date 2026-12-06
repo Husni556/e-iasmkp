@@ -1,6 +1,0 @@
-E-IASMKP © 2026 Husni Syahuri. Seluruh hak dilindungi (All rights reserved).
-
-Perangkat lunak ini dikembangkan sebagai alat bantu internal audit SMKP.
-Dilarang menyalin, memodifikasi, atau menyebarluaskan perangkat lunak ini,
-seluruhnya atau sebagian, tanpa izin tertulis dari pembuatnya.
-Akses ke kode sumber di repositori publik tidak memberikan lisensi penggunaan.
