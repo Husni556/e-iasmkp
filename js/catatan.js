@@ -85,7 +85,7 @@ function catatanModal(opt) {
     '<div class="m-body">' +
     '<div class="banner info"><span class="ms">phone_iphone</span><div><b>Dibagikan ke seluruh tim audit ini</b><span class="sm">Catatan tersimpan otomatis dan tampil di akun Lead/Auditor lain. Tanpa sinyal pun tetap tersimpan di HP dan terkirim saat online. Catatan yang sudah dijadikan temuan hilang dari daftar.</span></div></div>' +
     '<div class="grid g2"><div class="field"><label class="label">Lokasi / area</label><input class="input" id="ctL" list="dlCtL" placeholder="Contoh: Gudang Kontainer II"><datalist id="dlCtL">' + lokasiOptions(a.ID).map(l => '<option value="' + esc(l) + '">').join('') + '</datalist></div>' +
-    '<div class="field"><label class="label">Butir terkait</label><input class="input" id="ctCari" placeholder="Ketik kata: APAR, rak, kimia…"><div class="flex wrap" id="ctHasil" style="margin-top:6px;gap:6px"></div><div class="sm" id="ctPilih" style="margin-top:6px">' + (CT_BUTIR ? 'Dipilih: ' + butirTxt(CT_BUTIR) : 'Belum ada butir dipilih (opsional)') + '</div></div></div>' +
+    '<div class="field"><label class="label">Sub-sub elemen terkait</label><input class="input" id="ctCari" placeholder="Ketik kata: APAR, rak, kimia…"><div class="flex wrap" id="ctHasil" style="margin-top:6px;gap:6px"></div><div class="sm" id="ctPilih" style="margin-top:6px">' + (CT_BUTIR ? 'Dipilih: ' + butirTxt(CT_BUTIR) : 'Belum ada sub-sub elemen dipilih (opsional)') + '</div></div></div>' +
     '<div class="field"><label class="label">Catatan</label><textarea class="textarea" id="ctT" rows="5" placeholder="Tulis atau tekan mikrofon lalu bicara…"></textarea>' +
     '<div class="flex wrap" style="margin-top:8px;gap:8px"><button type="button" class="btn ghost sm" id="ctMic"' + (ctDikteSupport() ? '' : ' disabled') + '><span class="ms sm">mic</span><span id="ctMicTxt">Dikte suara</span></button><span class="sm" id="ctStatus"></span></div></div>' +
     '<div class="m-foot" style="justify-content:space-between"><button class="btn ghost" id="ctPdf"><span class="ms">picture_as_pdf</span>Unduh PDF notulen</button><button class="btn primary" id="ctSimpan"><span class="ms">save</span>Simpan catatan</button></div>' +
@@ -108,7 +108,7 @@ function catatanModal(opt) {
   const pilihButir = kode => {
     CT_BUTIR = kode || null;
     const k = CT_BUTIR ? krMap()[CT_BUTIR] : null;
-    if (!k) { $('#ctPilih').innerHTML = 'Belum ada butir dipilih (opsional)'; return; }
+    if (!k) { $('#ctPilih').innerHTML = 'Belum ada sub-sub elemen dipilih (opsional)'; return; }
     const rub = parseRubrik(k.Rubrik), ids = Object.keys(rub).sort();
     $('#ctPilih').innerHTML = '<div class="flex" style="gap:6px;align-items:flex-start;justify-content:space-between"><div>Dipilih: <b>' + esc(k.Kode) + '</b> — ' + esc(k.Nama) + '</div><button type="button" class="btn sm ghost" id="ctLepas"><span class="ms sm">close</span>Lepas</button></div>' +
       (ids.length ? '<details class="rub-d" open style="margin-top:6px"><summary><span class="ms sm">rule</span> Rubrik penilaian 0–' + ids[ids.length - 1] + '</summary><div class="rub">' + ids.map(i => '<div class="rub-i"><b>Nilai ' + i + '</b><span>' + esc(rub[i]) + '</span></div>').join('') + '</div></details>' : '');
@@ -297,7 +297,7 @@ function ctCetakPdf(a) {
   const kunci = Object.keys(kel).sort((x, y) => { if (x === '-') return 1; if (y === '-') return -1; const kx = krMap()[x], ky = krMap()[y]; return ((kx && kx.Urutan) || 0) - ((ky && ky.Urutan) || 0); });
   const bagian = kunci.map(key => {
     const k = key !== '-' ? krMap()[key] : null;
-    const judul = k ? esc(k.Kode) + ' — ' + esc(k.Nama) : 'Tanpa butir terkait';
+    const judul = k ? esc(k.Kode) + ' — ' + esc(k.Nama) : 'Tanpa sub-sub elemen terkait';
     return '<h2>' + judul + '</h2>' + kel[key].map(n => '<div class="it"><div class="meta">' + esc(ctWaktu(n.waktu)) + (n.olehNama ? ' · ' + esc(n.olehNama) : '') + (n.lokasi ? ' · ' + esc(n.lokasi) : '') + '</div><div>' + esc(n.teks).replace(/\n/g, '<br>') + '</div></div>').join('');
   }).join('');
   const html = '<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Notulen Catatan Lapangan</title><style>' +
@@ -311,4 +311,31 @@ function ctCetakPdf(a) {
   document.body.appendChild(fr);
   fr.onload = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { toast('Cetak gagal: ' + e.message, 'err'); } setTimeout(() => fr.remove(), 4000); };
   fr.srcdoc = html;
+}
+
+/* ---------- dikte suara di form Temuan (v3.1.0) ----------
+   Tombol mikrofon ditempel di bawah kolom teks temuan (uraian, persyaratan, akar masalah). Memakai mesin ctMulaiDikte yang sama dengan Catatan. */
+const DIKTE_SEL = '#nwU, #nwP, textarea[data-f="Uraian"], textarea[data-f="Persyaratan"], textarea[data-f="AkarMasalah"]';
+function dikteTempel(root) {
+  if (!root || !ctDikteSupport()) return;
+  root.querySelectorAll(DIKTE_SEL).forEach(t => {
+    if (t.dataset.dikte || t.disabled || t.readOnly) return; t.dataset.dikte = '1';
+    const bar = document.createElement('div'); bar.className = 'dikte-bar';
+    bar.innerHTML = '<button type="button" class="btn ghost sm"><span class="ms sm">mic</span><span class="dk-t">Dikte suara</span></button><span class="muted sm dk-s" aria-live="polite"></span>';
+    t.insertAdjacentElement('afterend', bar);
+    const b = bar.querySelector('button'), tt = bar.querySelector('.dk-t'), st = bar.querySelector('.dk-s');
+    let rec = null, base = '';
+    const selesai = (pesan) => {
+      if (rec) { try { rec.stop(); } catch (e) { } rec = null; }
+      tt.textContent = 'Dikte suara'; b.classList.remove('primary'); b.classList.add('ghost'); st.textContent = pesan || '';
+      t.dispatchEvent(new Event('change', { bubbles: true }));   // memicu penyimpanan (tField) pada kolom detail temuan
+    };
+    b.onclick = () => {
+      if (rec) { selesai('Dikte dihentikan.'); return; }
+      base = t.value; if (base && !/\s$/.test(base)) base += ' ';
+      st.textContent = 'Mendengarkan… bicara dalam Bahasa Indonesia.'; tt.textContent = 'Berhenti'; b.classList.remove('ghost'); b.classList.add('primary');
+      rec = ctMulaiDikte((fin, interim) => { t.value = base + fin + interim; }, pesan => selesai(pesan));
+      if (!rec) { tt.textContent = 'Dikte suara'; b.classList.remove('primary'); b.classList.add('ghost'); }
+    };
+  });
 }

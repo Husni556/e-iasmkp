@@ -118,7 +118,7 @@
     var c1 = 2500, c2 = 4500, c3 = W - c1 - c2;
     var box = function (k) { return para('', { xml: run((f.kategori === k ? '☒' : '☐') + '  ', { font: 'Segoe UI Symbol', size: 24 }) + run(k, { size: 20 }), after: 100 }); };
     var kat = para('Kategori', { after: 100 }) + box('Kritikal') + box('Mayor') + box('Minor');
-    var ref = ['SMKP', f.elemen, f.sub].concat(f.butir ? ['Butir ' + f.butir] : []), refL = ['Referensi (Reference)', 'Elemen', 'Sub Elemen'].concat(f.butir ? ['Butir'] : []);
+    var ref = ['SMKP', f.elemen, f.sub].concat(f.butir ? ['Sub-sub elemen ' + f.butir] : []), refL = ['Referensi (Reference)', 'Elemen', 'Sub Elemen'].concat(f.butir ? ['Sub-sub elemen'] : []);
     var rows = [
       row([cell(c1, paras('Uraian Masalah\n(Problem)')), cell(c2, paras(f.masalah, { jc: J })), cell(c3, kat, { vm: 'start' })]),
       row([cell(c1, paras('Area / Lokasi & Departemen\n(Location)')), cell(c2, paras(f.lokasi)), cell(c3, '', { vm: 'cont' })]),

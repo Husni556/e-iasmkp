@@ -44,7 +44,7 @@ function pbUsulanModal() {
     (lead ? '<label class="sm" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="radio" name="pbOfi" value="' + i + '"' + (ofiAda.length ? ' disabled' : '') + '>Pilih sebagai OFI audit ini</label>' +
       '<div class="pbOfiBox" data-i="' + i + '" hidden style="margin-top:6px"><label class="label">Peluang peningkatan / OFI *</label><textarea class="textarea pbOfiTx" data-i="' + i + '" rows="3" placeholder="Tuliskan peluang peningkatan untuk sub-elemen ini"></textarea></div>' : '') + '</div>').join('');
   const html = mHead('Usulan praktik baik & OFI', 'thumb_up') + '<div class="m-body">' +
-    '<div class="muted sm">Sub-elemen yang <b>semua butirnya bernilai maksimum</b> dan tidak punya temuan. Teks di bawah hanya <b>draf</b> dari rubrik nilai tertinggi; periksa dan tambahkan fakta spesifik (bukti, tanggal, dokumen) sebelum menyimpan. Hanya yang dicentang yang disimpan.</div>' +
+    '<div class="muted sm">Sub-elemen yang <b>semua sub-sub elemennya bernilai maksimum</b> dan tidak punya temuan. Teks di bawah hanya <b>draf</b> dari rubrik nilai tertinggi; periksa dan tambahkan fakta spesifik (bukti, tanggal, dokumen) sebelum menyimpan. Hanya yang dicentang yang disimpan.</div>' +
     (lead ? (ofiAda.length ? '<div class="banner mt8" style="margin-top:8px"><span class="ms">info</span><div class="sm">OFI audit ini sudah ada (' + ofiAda.length + '): <b>' + esc(nomorT ? nomorT(ofiAda[0]) : ofiAda[0].Nomor) + '</b>. OFI hanya satu per audit; hapus yang lama bila ingin menggantinya.</div></div>' :
       '<div class="muted sm mt8" style="margin-top:8px">OFI: pilih <b>satu</b> sub-elemen di bawah (opsional). Hanya satu OFI per audit.</div><label class="sm" style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="radio" name="pbOfi" value="" checked>Tidak membuat OFI</label>') : '') +
     '<div class="mt8" style="margin-top:10px">' + (kartu || '<div class="card flat sm">Belum ada sub-elemen bernilai penuh tanpa temuan. Isi penilaian dahulu atau tidak ada yang memenuhi syarat.</div>') + '</div></div>' +
@@ -66,5 +66,42 @@ function pbUsulanModal() {
       save('Temuan', rec);
     }
     closeModal(); touch(); toast(pil.length + ' praktik baik' + (oi >= 0 ? ' + 1 OFI' : '') + ' disimpan.', 'ok');
+  };
+}
+
+/* ---------- v3.1.0: usulan praktik baik OTOMATIS di halaman Temuan ----------
+   Sub-elemen bernilai penuh tanpa temuan langsung muncul sebagai kartu usulan (tanpa membuka menu apa pun). Auditor cukup Terima (draf dapat diedit) atau Abaikan.
+   Tidak ada yang disimpan otomatis: draf berasal dari teks rubrik sehingga tetap perlu diperiksa sebelum masuk laporan 5.1.1. */
+const pbSkipKey = aid => (typeof LK === 'function' ? LK('iasmkp_pbskip') : 'iasmkp_pbskip') + ':' + aid;
+function pbSkipGet(aid) { try { return JSON.parse(localStorage.getItem(pbSkipKey(aid)) || '[]'); } catch (e) { return []; } }
+function pbSkipSet(aid, arr) { try { localStorage.setItem(pbSkipKey(aid), JSON.stringify(arr)); } catch (e) { } }
+function pbAutoDaftar(a) {
+  const sudah = {}, skip = pbSkipGet(a.ID);
+  S.d.praktik.filter(x => x.AuditID === a.ID).forEach(x => { sudah[subOf(x.Kode)] = 1; });
+  return pbSubPenuh(a.ID).filter(p => !sudah[p.sub] && skip.indexOf(p.sub) < 0);
+}
+let _pbSig = '';
+function pbAutoPaint(force) {
+  const box = document.getElementById('pbAuto'), a = curAudit(); if (!box || !a) return;
+  const ok = isR('LEAD', 'AUDITOR', 'ADMIN') && a.Status !== 'Disetujui';
+  const daftar = ok ? pbAutoDaftar(a) : [], sig = a.ID + '|' + daftar.map(p => p.sub).join(',');
+  if (!force && sig === _pbSig && box.dataset.pb === '1') return; _pbSig = sig; box.dataset.pb = '1';
+  if (!daftar.length) { box.innerHTML = ''; return; }
+  box.innerHTML = '<div class="card mt16" style="margin-top:12px;border-left:4px solid var(--green,#16a34a)"><div class="flex between wrap"><div><div class="sec-t" style="margin:0"><span class="ms sm">auto_awesome</span> Usulan praktik baik otomatis (' + daftar.length + ')</div>' +
+    '<div class="muted sm">Sub-elemen dengan semua sub-sub elemen bernilai maksimum dan tanpa temuan. Periksa draf, tambahkan fakta spesifik, lalu Terima.</div></div>' +
+    '<div class="flex" style="gap:6px"><button class="btn sm ghost" id="pbSemua"><span class="ms sm">done_all</span>Terima semua</button></div></div><div class="mt8" style="margin-top:10px">' +
+    daftar.map((p, i) => '<details class="card flat" style="background:var(--soft);margin-bottom:8px" data-i="' + i + '"><summary class="b" style="cursor:pointer;min-height:36px;display:flex;align-items:center;gap:8px"><span>' + esc(p.sub) + ' ' + esc(p.nama) + '</span><span class="chip ok">Skor penuh</span></summary>' +
+      '<textarea class="textarea pbAT" rows="5" style="margin-top:6px">' + esc(pbDraft(p)) + '</textarea><div class="flex" style="gap:6px;margin-top:6px;justify-content:flex-end"><button class="btn sm ghost pbAbaikan" data-i="' + i + '">Abaikan</button><button class="btn sm primary pbTerima" data-i="' + i + '"><span class="ms sm">check</span>Terima</button></div></details>').join('') + '</div></div>';
+  const simpan = (p, teks) => save('Praktik_Baik', { ID: uid(), AuditID: a.ID, Kode: p.sub, Uraian: teks, Oleh: S.user.email, TS: nowIso() });
+  box.querySelectorAll('.pbTerima').forEach(b => b.onclick = () => {
+    const p = daftar[+b.dataset.i], t = b.closest('details').querySelector('.pbAT').value.trim();
+    if (!t) { toast('Uraian praktik baik masih kosong.', 'err'); return; }
+    simpan(p, t); toast('Praktik baik ' + p.sub + ' disimpan.', 'ok'); touch(); pbAutoPaint(true);
+  });
+  box.querySelectorAll('.pbAbaikan').forEach(b => b.onclick = () => { const p = daftar[+b.dataset.i]; pbSkipSet(a.ID, pbSkipGet(a.ID).concat(p.sub)); pbAutoPaint(true); });
+  const all = box.querySelector('#pbSemua'); if (all) all.onclick = () => {
+    const rows = [...box.querySelectorAll('details')].map(d => ({ p: daftar[+d.dataset.i], t: d.querySelector('.pbAT').value.trim() }));
+    if (rows.some(r => !r.t)) { toast('Ada uraian yang masih kosong.', 'err'); return; }
+    rows.forEach(r => simpan(r.p, r.t)); toast(rows.length + ' praktik baik disimpan.', 'ok'); touch(); pbAutoPaint(true);
   };
 }

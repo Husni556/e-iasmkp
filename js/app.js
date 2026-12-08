@@ -98,6 +98,7 @@ function openModal(html, opt) {
     : '<div class="modal ' + (opt.wide ? 'wide' : opt.sm ? 'sm' : '') + '" role="dialog" aria-modal="true">' + html + '</div>';
   ov.addEventListener('mousedown', e => { if (e.target === ov && !opt.sticky) closeModal(); });
   $('#layer').appendChild(ov);
+  if (typeof dikteTempel === 'function') { try { dikteTempel(ov); } catch (e) { } }
   const f = $('input:not([type=hidden]),textarea,select', ov); if (f && !opt.drawer && window.innerWidth > 700) f.focus();
   return ov;
 }
@@ -288,6 +289,7 @@ const NAV = [
   ['temuan', 'Temuan (Non-Conform)', 'warning', ['ADMIN', 'LEAD', 'AUDITOR', 'AUDITEE', 'PJO']],
   ['pica', 'Tindak Lanjut PICA', 'task_alt', ['ADMIN', 'LEAD', 'AUDITOR', 'AUDITEE', 'PJO']],
   ['laporan', 'Laporan Audit', 'description', ['ADMIN', 'LEAD', 'AUDITOR', 'PJO']],
+  ['ringkasan', 'Ringkasan Audit', 'slideshow', ['ADMIN', 'LEAD', 'AUDITOR', 'PJO']],
   ['master', 'Master Data SMKP', 'database', ['ADMIN', 'LEAD', 'AUDITOR', 'PJO']],
   ['users', 'Manajemen Pengguna', 'manage_accounts', ['ADMIN']]
 ];
@@ -296,7 +298,7 @@ function renderNav() {
     '<a data-pg="' + n[0] + '" tabindex="0" role="link"><span class="ms">' + n[2] + '</span><span class="truncate">' + n[1] + '</span>' + (n[0] === 'pica' ? picaBadge() : '') + '</a>').join('');
 }
 function picaBadge() { const n = overduePica().length; return n ? '<span class="badge">' + n + '</span>' : ''; }
-const REND = { dashboard: () => rDashboard(), jadwal: () => rJadwal(), checklist: () => rChecklist(), temuan: () => rTemuan(), pica: () => rPica(), laporan: () => rLaporan(), master: () => rMaster(), users: () => rUsers() };
+const REND = { dashboard: () => rDashboard(), jadwal: () => rJadwal(), checklist: () => rChecklist(), temuan: () => rTemuan(), pica: () => rPica(), laporan: () => rLaporan(), ringkasan: () => rRingkasan(), master: () => rMaster(), users: () => rUsers() };
 
 /** Pindah halaman: tanpa server, tanpa reload. Render hanya bila data berubah (dirty). */
 function go(pg) {
@@ -509,7 +511,7 @@ async function prepOffline() {
     let persist = null; try { if (navigator.storage && navigator.storage.persist) persist = await navigator.storage.persist(); } catch (e) { }
     let sw = false; try { sw = !!(navigator.serviceWorker && await navigator.serviceWorker.getRegistration()); } catch (e) { }
     const a = curAudit(), nT = a ? S.d.temuan.filter(t => t.AuditID === a.ID).length : 0, nB = a ? Object.keys(S.nilai[a.ID] || {}).length : 0;
-    const snapOk = !!ls.get('iasmkp_snap'), ok = !!S.d && sw && snapOk, info = a ? a.Nama + ' (' + nB + ' butir, ' + nT + ' temuan)' : '';
+    const snapOk = !!ls.get('iasmkp_snap'), ok = !!S.d && sw && snapOk, info = a ? a.Nama + ' (' + nB + ' sub-sub elemen, ' + nT + ' temuan)' : '';
     ls.set('iasmkp_offready', { ts: Date.now(), ok: ok, info: ok ? info : (sw ? 'data belum tersimpan' : 'aplikasi belum tersimpan, buka ulang dengan sinyal') });
     paintOffBtn();
     const row = (v, t) => '<div style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><span class="ms" style="color:' + (v ? '#14653A' : '#B25E00') + '">' + (v ? 'check_circle' : 'error') + '</span><div>' + t + '</div></div>';
@@ -608,15 +610,15 @@ function rDashboard() {
     (dl ? '<div class="banner' + (dl.left < 0 ? ' crit' : '') + '"><span class="ms lg">hourglass_top</span><div><b>Tenggat PICA terdekat ' + fmtD(dl.iso) + '</b><span class="sm">' + (dl.left < 0 ? 'Terlambat ' + (-dl.left) + ' hari' : dl.left + ' hari lagi') + ' · ditetapkan auditor · ' + dl.n + ' temuan belum Closed</span></div></div>'
       : (nTg ? '<div class="banner info"><span class="ms">info</span><div><b>' + nTg + ' temuan belum punya tenggat</b><span class="sm">Auditor menetapkan tenggat per temuan di rincian temuan.</span></div></div>' : '')) + '</div>';
   h += '<div class="grid g4">';
-  if (!auditee) h += '<div class="card kpi"><div class="k-top"><span>Pencapaian Total SMKP</span><span class="ico"><span class="ms">verified_user</span></span></div><div class="big num">' + f1(sk.total) + '%</div><div class="bar mt8"><i class="f-navy" style="width:' + Math.min(100, sk.total) + '%"></i></div><div class="sub"><span>' + (sk.terisi < sk.butir ? 'Sementara · ' + sk.terisi + '/' + sk.butir + ' butir terisi' : 'Semua butir terisi') + '</span>' + (prevSk !== null ? '<span>vs ' + esc(prev.Tahun) + ' (' + f1(prevSk) + '%)</span>' : '') + '</div></div>';
+  if (!auditee) h += '<div class="card kpi"><div class="k-top"><span>Pencapaian Total SMKP</span><span class="ico"><span class="ms">verified_user</span></span></div><div class="big num">' + f1(sk.total) + '%</div><div class="bar mt8"><i class="f-navy" style="width:' + Math.min(100, sk.total) + '%"></i></div><div class="sub"><span>' + (sk.terisi < sk.butir ? 'Sementara · ' + sk.terisi + '/' + sk.butir + ' sub-sub elemen terisi' : 'Semua sub-sub elemen terisi') + '</span>' + (prevSk !== null ? '<span>vs ' + esc(prev.Tahun) + ' (' + f1(prevSk) + '%)</span>' : '') + '</div></div>';
   h += '<div class="card kpi"><div class="k-top"><span>Total Temuan (per sub-elemen)</span><span class="ico" style="background:var(--maj-bg);color:var(--maj)"><span class="ms">report_problem</span></span></div><div class="big num">' + tot + '<small>sub-elemen</small></div><div class="grid" style="grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px"><div class="chip crit" style="justify-content:center;flex-direction:column;padding:4px"><b>' + c.Kritikal + '</b>KRITIKAL</div><div class="chip maj" style="justify-content:center;flex-direction:column;padding:4px"><b>' + c.Mayor + '</b>MAYOR</div><div class="chip min" style="justify-content:center;flex-direction:column;padding:4px"><b>' + c.Minor + '</b>MINOR</div></div><div class="sub"><span>OFI: ' + c.OFI + '</span><span>' + (c.draft ? c.draft + ' menunggu penetapan' : 'Semua ditetapkan') + '</span></div></div>';
   h += '<div class="card kpi"><div class="k-top"><span>Tindak Lanjut PICA</span><span class="ico" style="background:var(--ok-bg);color:var(--ok)"><span class="ms">task_alt</span></span></div><div class="big num">' + f0(pct(ps.closed, ps.total)) + '%<small>' + ps.closed + ' / ' + ps.total + ' selesai</small></div><div class="bar mt8"><i class="f-ok" style="width:' + pct(ps.closed, ps.total) + '%"></i><i class="f-or" style="width:' + pct(ps.review, ps.total) + '%"></i></div><div class="sub"><span style="color:var(--ok)">● ' + ps.closed + ' Closed</span><span style="color:var(--maj)">● ' + (ps.open + ps.review) + ' Berjalan</span><span style="color:var(--crit)"><b>● ' + ps.overdue + ' Overdue</b></span></div></div>';
-  if (!auditee) h += '<div class="card kpi"><div class="k-top"><span>Kriteria Terisi</span><span class="ico"><span class="ms">checklist_rtl</span></span></div><div class="big num">' + sk.terisi + '<small>/ ' + sk.butir + ' butir</small></div><div class="bar mt8"><i class="f-blue" style="width:' + pct(sk.terisi, sk.butir) + '%"></i></div><div class="sub"><span>Progres ' + f1(pct(sk.terisi, sk.butir)) + '%</span><span>7 elemen</span></div></div>';
+  if (!auditee) h += '<div class="card kpi"><div class="k-top"><span>Kriteria Terisi</span><span class="ico"><span class="ms">checklist_rtl</span></span></div><div class="big num">' + sk.terisi + '<small>/ ' + sk.butir + ' sub-sub elemen</small></div><div class="bar mt8"><i class="f-blue" style="width:' + pct(sk.terisi, sk.butir) + '%"></i></div><div class="sub"><span>Progres ' + f1(pct(sk.terisi, sk.butir)) + '%</span><span>7 elemen</span></div></div>';
   h += '</div><div class="grid split mt16" style="margin-top:12px">';
   if (!auditee) {
     h += '<div class="card"><div class="card-h"><div><h3 class="flex"><span class="ms" style="color:var(--blue)">equalizer</span>Pencapaian per Elemen SMKP</h3><div class="muted sm">Bobot elemen sesuai Kepdirjen 185.K/37.04/DJB/2019</div></div></div><div class="rowlist">' +
       sk.per.map(e => { const low = e.terisi > 0 && e.persen < 50; return '<div class="act" style="flex-direction:column;gap:6px;' + (low ? 'background:var(--maj-bg)' : '') + '"><div class="flex between wrap"><span class="b">' + e.kode + '. ' + esc(e.nama) + ' <span class="muted sm">(bobot ' + f0(e.bobot * 100) + '%)</span></span><span class="num"><b style="color:' + (low ? 'var(--maj)' : 'inherit') + '">' + f1(e.persen) + '%</b> <span class="muted sm">' + e.skor + '/' + e.max + ' poin</span></span></div><div class="bar tall"><i class="' + (low ? 'f-or' : 'f-navy') + '" style="width:' + Math.min(100, e.persen) + '%"></i></div>' + (low ? '<div class="sm" style="color:var(--maj)"><span class="ms sm">info</span> Di bawah 50% — periksa sub-elemen yang memicu temuan Mayor.</div>' : '') + '</div>'; }).join('') + '</div></div>';
-    h += '<div class="grid" style="align-content:start"><div class="card"><div class="card-h"><h3>Kelengkapan Checklist</h3></div><div class="donut">' + donutSvg(pct(sk.terisi, sk.butir), 'var(--primary)') + '<div class="mid">' + f0(pct(sk.terisi, sk.butir)) + '%<small>' + sk.terisi + ' / ' + sk.butir + ' butir</small></div></div></div><div class="card"><div class="card-h"><h3>Radar Elemen</h3></div>' + radarSvg(sk.per) + '</div></div>';
+    h += '<div class="grid" style="align-content:start"><div class="card"><div class="card-h"><h3>Kelengkapan Checklist</h3></div><div class="donut">' + donutSvg(pct(sk.terisi, sk.butir), 'var(--primary)') + '<div class="mid">' + f0(pct(sk.terisi, sk.butir)) + '%<small>' + sk.terisi + ' / ' + sk.butir + ' sub-sub elemen</small></div></div></div><div class="card"><div class="card-h"><h3>Radar Elemen</h3></div>' + radarSvg(sk.per) + '</div></div>';
   }
   h += '</div><div class="grid split-r" style="margin-top:12px">';
   // Hotspot lokasi
@@ -675,6 +677,23 @@ async function downloadFormulir() {
     toast('Formulir Excel diunduh', 'ok');
   } catch (e) { toast('Gagal membuat formulir: ' + e.message, 'err'); }
 }
+/** Lampiran VI (formulir kesesuaian) — .docx dibuat di browser dari sub-sub elemen bernilai penuh. */
+async function downloadLampiran6() {
+  const a = curAudit(); if (!a) return;
+  try {
+    if (!window.JSZip) await loadScript('./js/vendor/jszip.min.js');
+    if (!window.Lampiran6) await loadScript('./js/lampiran6.js');
+    const lead = (S.d.penugasan || []).find(p => p.AuditID === a.ID && p.Peran === 'Lead Auditor');
+    const nilai = {}, nn = nilaiOf(a.ID); Object.keys(nn).forEach(k => { nilai[k] = nn[k]; });
+    const hanya = !!($('#lpL6Cat') && $('#lpL6Cat').checked);
+    const f = window.Lampiran6.susun({ audit: a, unit: unitKr(), nilai, elemen: S.d.elemen, praktik: S.d.praktik, params: S.d.params, auditor: (lead && lead.Nama) || (S.user && S.user.nama) || '', fallback: kode => { const k = unitKr().find(x => x.Kode === kode); return k ? pbDraft({ sub: kode, nama: k.Nama, butir: [k] }) : ''; } }, { hanyaCatatan: hanya });
+    if (!f.butir.length) { toast(hanya ? 'Tidak ada sub-sub elemen bernilai penuh yang punya catatan.' : 'Belum ada sub-sub elemen bernilai penuh.', 'warn'); return; }
+    const bin = await window.Lampiran6.build(window.JSZip, f);
+    const u = URL.createObjectURL(new Blob([bin], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })), l = document.createElement('a');
+    l.href = u; l.download = 'Lampiran_VI_Formulir_Kesesuaian_' + a.Tahun + '.docx'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 3000);
+    toast('Lampiran VI dibuat: ' + f.butir.length + ' sub-sub elemen (' + f.ringkas.catatan + ' dari catatan, ' + f.ringkas.praktik + ' dari praktik baik, ' + f.ringkas.rubrik + ' draf rubrik).', 'ok', 6000);
+  } catch (e) { toast('Gagal membuat Lampiran VI: ' + (e.message || e), 'err'); }
+}
 /** Lampiran VII (formulir ketidaksesuaian) — .docx dibuat di browser dari data temuan + PICA. */
 async function downloadLampiran7() {
   const a = curAudit(); if (!a) return;
@@ -691,7 +710,7 @@ async function downloadLampiran7() {
 }
 /** Rekap nilai → CSV (dibuat di browser, tanpa server). */
 function exportCsv() {
-  const a = curAudit(); if (!a) return; const nm = nmap(a.ID), rows = [['Kode', 'Elemen', 'Butir', 'Nilai Maks', 'Nilai Audit']];
+  const a = curAudit(); if (!a) return; const nm = nmap(a.ID), rows = [['Kode', 'Elemen', 'Sub-sub elemen', 'Nilai Maks', 'Nilai Audit']];
   unitKr().forEach(k => rows.push([k.Kode, k.Elemen, k.Nama, isNA(a.ID, k.Kode) ? 'N/A' : k.NilaiMaks, isNA(a.ID, k.Kode) ? 'N/A' : (nm[k.Kode] === undefined ? '' : nm[k.Kode])]));
   const sk = hitungSkor(a.ID); rows.push([]); sk.per.forEach(e => rows.push(['Elemen ' + e.kode, e.nama, 'Bobot ' + e.bobot, e.skor + '/' + e.max, f1(e.persen) + '%'])); rows.push(['TOTAL SMKP', '', '', '', f1(sk.total) + '%']);
   const csv = '﻿' + rows.map(r => r.map(c => '"' + String(c === undefined ? '' : c).replace(/"/g, '""') + '"').join(';')).join('\r\n');
@@ -707,7 +726,7 @@ function rJadwal() {
   h += '<div class="grid g2">' + S.d.audits.slice().sort((x, y) => String(y.TglMulai || y.Tahun).localeCompare(String(x.TglMulai || x.Tahun))).map(x => {
     const sk = hitungSkor(x.ID), on = x.ID === S.audit;
     return '<div class="card" style="' + (on ? 'border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)' : '') + '"><div class="flex between wrap"><div class="b" style="font-size:15px">' + esc(x.Nama) + '</div>' + statusChip(x.Status) + '</div><div class="muted sm mt8">' + esc(x.Jenis || 'Internal') + ' · Tahun ' + esc(x.Tahun) + ' · ' + fmtD(x.TglMulai) + ' – ' + fmtD(x.TglSelesai) + '</div><div class="muted sm">' + esc(x.LingkupLokasi || '-') + ' · ' + (x.JumlahLokasi || 0) + ' lokasi</div>' +
-      '<div class="flex between mt8"><span class="sm muted">Skor ' + (sk.terisi < sk.butir ? 'sementara ' : '') + '<b class="num" style="color:var(--text)">' + f1(sk.total) + '%</b></span><span class="sm muted">' + sk.terisi + '/' + sk.butir + ' butir</span></div><div class="bar thin mt8"><i class="f-blue" style="width:' + pct(sk.terisi, sk.butir) + '%"></i></div>' +
+      '<div class="flex between mt8"><span class="sm muted">Skor ' + (sk.terisi < sk.butir ? 'sementara ' : '') + '<b class="num" style="color:var(--text)">' + f1(sk.total) + '%</b></span><span class="sm muted">' + sk.terisi + '/' + sk.butir + ' sub-sub elemen</span></div><div class="bar thin mt8"><i class="f-blue" style="width:' + pct(sk.terisi, sk.butir) + '%"></i></div>' +
       '<div class="flex wrap mt16" style="margin-top:12px"><button class="btn sm ' + (on ? 'ghost' : 'primary') + '" data-id="' + esc(x.ID) + '" onclick="pickAudit(this.dataset.id)">' + (on ? 'Audit aktif' : 'Jadikan aktif') + '</button>' + auditActions(x) + '</div></div>';
   }).join('') + '</div>';
   if (a) {
@@ -768,7 +787,7 @@ function auditModal(id) {
     '<div class="grid g2"><div class="field"><label class="label">Tahun</label><input class="input" id="auY" type="number" inputmode="numeric" value="' + esc(a.Tahun || new Date().getFullYear()) + '"></div><div class="field"><label class="label">Jenis</label><select class="select" id="auJ"><option>Internal</option><option' + (a.Jenis === 'Eksternal' ? ' selected' : '') + '>Eksternal</option></select></div></div>' +
     '<div class="grid g2"><div class="field"><label class="label">Tanggal mulai</label><input class="input" id="auM" type="date" value="' + esc(a.TglMulai || '') + '"></div><div class="field"><label class="label">Tanggal selesai</label><input class="input" id="auS" type="date" value="' + esc(a.TglSelesai || '') + '"></div></div>' +
     '<div class="grid g2"><div class="field"><label class="label">Pertemuan pembukaan</label><input class="input" id="auB" type="date" value="' + esc(a.TglPembukaan || '') + '"></div><div class="field"><label class="label">Pertemuan penutupan</label><input class="input" id="auT" type="date" value="' + esc(a.TglPenutupan || '') + '"></div></div>' +
-    '<div class="field"><label class="label">Lingkup lokasi / area</label><textarea class="textarea" id="auL" placeholder="Satu baris per area. Awali # untuk judul area, ## untuk sub-judul, tanpa tanda = butir. Contoh:&#10;# Area operasional luar tambang&#10;## Departemen HSE&#10;Workshop">' + esc(a.LingkupLokasi || '') + '</textarea></div>' +
+    '<div class="field"><label class="label">Lingkup lokasi / area</label><textarea class="textarea" id="auL" placeholder="Satu baris per area. Awali # untuk judul area, ## untuk sub-judul, tanpa tanda = sub-sub elemen. Contoh:&#10;# Area operasional luar tambang&#10;## Departemen HSE&#10;Workshop">' + esc(a.LingkupLokasi || '') + '</textarea></div>' +
     '<div class="field"><label class="label">Departemen auditee</label><textarea class="textarea" id="auD" rows="4" placeholder="Satu departemen per baris, mis.&#10;HSE&#10;SOD_MNTC">' + esc(a.DeptAuditee || '') + '</textarea><div class="hint">Daftar ini yang muncul sebagai pilihan di form temuan audit ini. Departemen baru yang diketik di temuan tetap diterima.</div>' +
     '<div class="sm muted" style="margin-top:6px">Tambah dari akun auditee:</div><div class="flex wrap" id="auDAkun" style="gap:6px;margin-top:4px"></div>' +
     '<div class="flex wrap" style="gap:6px;margin-top:8px;align-items:center"><select class="select" id="auDSalin" style="max-width:260px" aria-label="Salin dari audit"><option value="">Salin dari audit lain…</option>' + S.d.audits.filter(x => x.ID !== a.ID && deptList(x.DeptAuditee).length).map(x => '<option value="' + esc(x.ID) + '">' + esc(x.Nama) + ' (' + deptList(x.DeptAuditee).length + ')</option>').join('') + '</select><button type="button" class="btn sm ghost" id="auDSalinGo">Salin</button></div></div>' +
@@ -817,17 +836,17 @@ function rubDet(k, rub, val, can) {
 }
 /** Auditor menetapkan butir N/A (wajib beralasan) atau membatalkannya. */
 function naModal(kode, set) {
-  const a = curAudit(); if (!canScore(a.ID, kode)) { toast('Anda tidak dapat mengubah butir ini (status audit/penugasan).', 'warn'); return; }
+  const a = curAudit(); if (!canScore(a.ID, kode)) { toast('Anda tidak dapat mengubah sub-sub elemen ini (status audit/penugasan).', 'warn'); return; }
   const cur = nilaiOf(a.ID)[kode] || {}, k = krMap()[kode];
-  const done = al => { save('Penilaian', { ID: a.ID + '|' + kode, AuditID: a.ID, Kode: kode, Nilai: '', Catatan: cur.c || '', Selesai: cur.s || 0, NA: set ? 1 : 0, AlasanNA: set ? al : '' }); afterScore(kode); toast(set ? 'Butir ' + kode + ' ditandai N/A — tidak dihitung dalam skor.' : 'N/A dibatalkan; butir kembali dinilai.', 'ok'); };
+  const done = al => { save('Penilaian', { ID: a.ID + '|' + kode, AuditID: a.ID, Kode: kode, Nilai: '', Catatan: cur.c || '', Selesai: cur.s || 0, NA: set ? 1 : 0, AlasanNA: set ? al : '' }); afterScore(kode); toast(set ? 'Sub-sub elemen ' + kode + ' ditandai N/A — tidak dihitung dalam skor.' : 'N/A dibatalkan; sub-sub elemen kembali dinilai.', 'ok'); };
   if (!set) { done(''); return; }
-  const ov = openModal(mHead('Tandai butir N/A', 'block') + '<div class="m-body"><div class="muted sm"><b>' + esc(kode) + '</b> — ' + esc(k.Nama) + '</div><div class="field mt8" style="margin-top:12px"><label class="label" for="naAl">Alasan tidak berlaku *</label><textarea class="textarea" id="naAl" placeholder="Contoh: perusahaan tidak mengelola gudang bahan peledak pada site ini"></textarea></div><div class="muted sm">Butir N/A tidak dihitung pada nilai maksimum maupun nilai audit, dan ditulis sebagai N/A di formulir kriteria. Nilai yang sudah diisi pada butir ini dikosongkan.</div></div><div class="m-foot"><button class="btn ghost" onclick="closeModal()">Batal</button><button class="btn primary" id="naGo">Tandai N/A</button></div>', { sm: true });
+  const ov = openModal(mHead('Tandai sub-sub elemen N/A', 'block') + '<div class="m-body"><div class="muted sm"><b>' + esc(kode) + '</b> — ' + esc(k.Nama) + '</div><div class="field mt8" style="margin-top:12px"><label class="label" for="naAl">Alasan tidak berlaku *</label><textarea class="textarea" id="naAl" placeholder="Contoh: perusahaan tidak mengelola gudang bahan peledak pada site ini"></textarea></div><div class="muted sm">Sub-sub elemen N/A tidak dihitung pada nilai maksimum maupun nilai audit, dan ditulis sebagai N/A di formulir kriteria. Nilai yang sudah diisi pada sub-sub elemen ini dikosongkan.</div></div><div class="m-foot"><button class="btn ghost" onclick="closeModal()">Batal</button><button class="btn primary" id="naGo">Tandai N/A</button></div>', { sm: true });
   $('#naGo', ov).onclick = () => { const al = $('#naAl', ov).value.trim(); if (!al) { toast('Alasan N/A wajib diisi.', 'warn'); return; } closeModal(); done(al); };
 }
 /** Daftar temuan yang sudah dicatat pada satu butir — tampil di Checklist agar nilai ditetapkan dengan gambaran lengkap. */
 function temuanButirHtml(aid, kode) {
   const ts = S.d.temuan.filter(t => t.AuditID === aid && t.Kode === kode); if (!ts.length) return '';
-  return '<div class="detail" style="margin-top:10px;background:var(--soft)"><div class="sm b" style="margin-bottom:6px"><span class="ms sm">warning</span> ' + ts.length + ' temuan pada butir ini</div>' + ts.map(t => '<div class="click" style="padding:6px 0;border-top:1px solid var(--line,#e3e7f0);cursor:pointer" data-id="' + esc(t.ID) + '" onclick="openTemuan(this.dataset.id)"><div class="flex wrap"><span class="chip ' + (KAT[t.Kategori] || 'mute') + '">' + esc(t.Kategori || 'Draft') + '</span><b class="sm">' + esc(nomorT(t)) + '</b><span class="sm muted">' + esc(nLok(t.Lokasi) || 'lokasi belum diisi') + (t.Departemen ? ' · ' + esc(t.Departemen) : '') + '</span></div><div class="sm" style="margin-top:2px">' + esc(String(t.Uraian || '').slice(0, 160)) + (String(t.Uraian || '').length > 160 ? '…' : '') + '</div></div>').join('') + '</div>';
+  return '<div class="detail" style="margin-top:10px;background:var(--soft)"><div class="sm b" style="margin-bottom:6px"><span class="ms sm">warning</span> ' + ts.length + ' temuan pada sub-sub elemen ini</div>' + ts.map(t => '<div class="click" style="padding:6px 0;border-top:1px solid var(--line,#e3e7f0);cursor:pointer" data-id="' + esc(t.ID) + '" onclick="openTemuan(this.dataset.id)"><div class="flex wrap"><span class="chip ' + (KAT[t.Kategori] || 'mute') + '">' + esc(t.Kategori || 'Draft') + '</span><b class="sm">' + esc(nomorT(t)) + '</b><span class="sm muted">' + esc(nLok(t.Lokasi) || 'lokasi belum diisi') + (t.Departemen ? ' · ' + esc(t.Departemen) : '') + '</span></div><div class="sm" style="margin-top:2px">' + esc(String(t.Uraian || '').slice(0, 160)) + (String(t.Uraian || '').length > 160 ? '…' : '') + '</div></div>').join('') + '</div>';
 }
 /** Saran batas skor dari temuan pada butir (saran saja; keputusan akhir tetap Auditor/Lead).
  *  Kritikal & Mayor -> maks setengah nilai maksimum (Kritikal bukan berarti 0: itu penanda potensi fatality) | Minor -> maks (nilai maks - 1). OFI tidak memengaruhi. */
@@ -866,7 +885,7 @@ function rowHtml(k, child) {
     temuanButirHtml(a.ID, k.Kode) +
     '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn sm ghost" data-k="' + esc(k.Kode) + '" onclick="toggleRow(this.dataset.k)"><span class="ms sm">' + (open ? 'expand_less' : 'edit_note') + '</span>Catatan & bukti' + (note || evidenceOf({ auditId: a.ID, kode: k.Kode }).length ? ' •' : '') + '</button>' +
     (can && val !== '' ? '<button class="btn sm ghost" data-k="' + esc(k.Kode) + '" onclick="resetScore(this.dataset.k)" title="Kembalikan ke belum dinilai"><span class="ms sm">backspace</span>Kosongkan nilai</button>' : '') +
-    (can ? '<button class="btn sm ghost" data-k="' + esc(k.Kode) + '" onclick="naModal(this.dataset.k,true)" title="Butir tidak berlaku pada objek audit ini"><span class="ms sm">block</span>Tandai N/A</button>' : '') +
+    (can ? '<button class="btn sm ghost" data-k="' + esc(k.Kode) + '" onclick="naModal(this.dataset.k,true)" title="Sub-sub elemen tidak berlaku pada objek audit ini"><span class="ms sm">block</span>Tandai N/A</button>' : '') +
     (canTemuan() && a.Status !== 'Disetujui' ? '<button class="btn sm warn" data-k="' + esc(k.Kode) + '" onclick="temuanModal({kode:this.dataset.k})"><span class="ms sm">warning</span>Buat temuan</button>' : '') + (v && v.s ? '<span class="chip ok"><span class="ms sm">check</span>Selesai diperiksa</span>' : '') + '</div>' +
     (open ? '<div class="detail"><label class="label" for="nt-' + esc(k.Kode) + '">Catatan lapangan & fakta temuan</label><textarea class="textarea" id="nt-' + esc(k.Kode) + '" data-k="' + esc(k.Kode) + '" onchange="saveNote(this)"' + (can ? '' : ' disabled') + ' placeholder="Identitas sarana, nomor lambung, personel yang diwawancara…">' + esc(note) + '</textarea><div class="label mt8" style="margin-top:10px">Bukti objektif</div>' + evidenceHtml({ auditId: a.ID, kode: k.Kode }, can || isR('LEAD', 'AUDITOR')) +
       (can ? '<label class="check mt8"><input type="checkbox" data-k="' + esc(k.Kode) + '" onchange="markDone(this)"' + (v && v.s ? ' checked' : '') + '> Tandai selesai diperiksa</label>' : '') + '</div>' : '') + '</div>';
@@ -915,12 +934,12 @@ function paintCl() {
     if (S.onlyEmpty && !vis.length) return;
     h += '<details class="sub" id="sub-' + esc(s.Kode) + '" open><summary id="sh-' + esc(s.Kode) + '">' + subHead(s) + '<span class="ms">expand_more</span></summary>' + vis.map(r => rowHtml(r, !s.Unit)).join('') + '</details>';
   });
-  $('#clBody').innerHTML = h || emptyBox('task_alt', 'Semua butir sudah dinilai', 'Tidak ada butir tersisa pada elemen ini.');
+  $('#clBody').innerHTML = h || emptyBox('task_alt', 'Semua sub-sub elemen sudah dinilai', 'Tidak ada sub-sub elemen tersisa pada elemen ini.');
   paintTicker();
 }
 function paintTicker() {
   const a = curAudit(); if (!a || !$('#ticker')) return; const sk = hitungSkor(a.ID), e = sk.per.find(x => x.kode === S.el), low = e.terisi > 0 && e.persen < 50;
-  $('#ticker').innerHTML = '<div><div class="muted sm b" style="text-transform:uppercase">Skor realisasi elemen ' + e.kode + '</div><div class="flex" style="align-items:baseline"><span class="big num">' + e.skor + '</span><span class="muted"> / ' + e.max + ' poin</span><span class="chip ' + (low ? 'maj' : 'info') + '">' + f1(e.persen) + '%</span></div><div class="muted sm">' + e.terisi + ' / ' + e.butir + ' butir terisi</div></div><div class="grow" style="max-width:420px"><div class="flex between sm muted"><span>Pencapaian elemen</span><span>Total SMKP ' + (sk.terisi < sk.butir ? 'sementara ' : '') + '<b class="num" style="color:var(--text)">' + f1(sk.total) + '%</b></span></div><div class="bar tall mt8"><i class="' + (low ? 'f-or' : 'f-navy') + '" style="width:' + Math.min(100, e.persen) + '%"></i></div></div>';
+  $('#ticker').innerHTML = '<div><div class="muted sm b" style="text-transform:uppercase">Skor realisasi elemen ' + e.kode + '</div><div class="flex" style="align-items:baseline"><span class="big num">' + e.skor + '</span><span class="muted"> / ' + e.max + ' poin</span><span class="chip ' + (low ? 'maj' : 'info') + '">' + f1(e.persen) + '%</span></div><div class="muted sm">' + e.terisi + ' / ' + e.butir + ' sub-sub elemen terisi</div></div><div class="grow" style="max-width:420px"><div class="flex between sm muted"><span>Pencapaian elemen</span><span>Total SMKP ' + (sk.terisi < sk.butir ? 'sementara ' : '') + '<b class="num" style="color:var(--text)">' + f1(sk.total) + '%</b></span></div><div class="bar tall mt8"><i class="' + (low ? 'f-or' : 'f-navy') + '" style="width:' + Math.min(100, e.persen) + '%"></i></div></div>';
   $('#emptyBtn').textContent = S.onlyEmpty ? 'Tampilkan semua' : 'Filter belum dinilai (' + (e.butir - e.terisi) + ')';
 }
 function pickSub(k) { S.sub = k || ''; paintCl(); const e = document.getElementById('clBody'); if (e) e.scrollIntoView({ block: 'start' }); window.scrollBy(0, -170); }
@@ -947,7 +966,7 @@ function resetScore(kode) {
   const cur = nilaiOf(a.ID)[kode]; if (!cur || cur.n === '' || cur.n === undefined) return;
   const lama = cur.n;
   save('Penilaian', { ID: a.ID + '|' + kode, AuditID: a.ID, Kode: kode, Nilai: '', Catatan: cur.c || '', Selesai: 0, NA: 0, AlasanNA: '' });
-  afterScore(kode); toast('Butir ' + kode + ' dikembalikan ke belum dinilai (nilai sebelumnya ' + lama + ').', 'ok');
+  afterScore(kode); toast('Sub-sub elemen ' + kode + ' dikembalikan ke belum dinilai (nilai sebelumnya ' + lama + ').', 'ok');
 }
 function typeScore(inp) {
   const kode = inp.dataset.k, a = curAudit(), k = krMap()[kode];
@@ -1015,8 +1034,8 @@ function rTemuan() {
     (isR('AUDITEE') ? '' : '<select class="select" id="tD" onchange="tFilter()" aria-label="Departemen"><option value="">Departemen: semua</option>' + deps.map(d => '<option value="' + esc(d.k) + '"' + (f.dep === d.k ? ' selected' : '') + '>' + esc(d.n) + '</option>').join('') + '</select>') +
     '<select class="select" id="tL" onchange="tFilter()" aria-label="Lokasi"><option value="">Area: semua</option>' + locs.map(l => '<option' + (f.lok === l ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>' +
     '<select class="select" id="tS" onchange="tFilter()" aria-label="Status"><option value="">Status: semua</option>' + [['Open', 'Open'], ['Review', 'Review'], ['Closed', 'Closed'], ['Overdue', 'Overdue']].map(s => '<option value="' + s[0] + '"' + (f.st === s[0] ? ' selected' : '') + '>' + s[1] + '</option>').join('') + '</select></div></div>';
-  h += '<div class="mt16" style="margin-top:12px" id="tList"></div>';
-  el.innerHTML = h; paintTemuanList();
+  h += '<div id="pbAuto"></div><div class="mt16" style="margin-top:12px" id="tList"></div>';
+  el.innerHTML = h; paintTemuanList(); if (typeof pbAutoPaint === 'function') pbAutoPaint(true);
 }
 const tFilter = debounce(() => {
   S.filters.t = { q: $('#tQ').value, kat: $('#tK').value, el: $('#tE').value, lok: $('#tL').value, st: $('#tS').value, dep: $('#tD') ? $('#tD').value : '' }; paintTemuanList();
@@ -1028,6 +1047,7 @@ function deptFilterOpts(aid) {
 }
 function paintTemuanList() {
   const a = curAudit(), f = S.filters.t, q = lc(f.q); if (!$('#tList')) return;
+  if (typeof pbAutoPaint === 'function') pbAutoPaint();
   const list = S.d.temuan.filter(t => t.AuditID === a.ID).filter(t => {
     if (f.kat === 'Draft' ? t.Kategori : (f.kat && t.Kategori !== f.kat)) return false;
     if (f.dep && (f.dep === '__none' ? nDept(t.Departemen) : nDept(t.Departemen) !== f.dep)) return false; if (f.el && rootOf(t.Kode) !== f.el) return false; if (f.lok && t.Lokasi !== f.lok) return false;
@@ -1079,13 +1099,13 @@ function ubahKriteria(id) {
   const ov = openModal(mHead('Ubah kriteria temuan ' + esc(nomorT(t)), 'swap_horiz') + '<div class="m-body">' +
     '<div class="sm muted">Saat ini: <b style="color:var(--blue)">' + esc(t.Kode) + '</b> — ' + esc(kriNama(t.Kode)) + '</div>' +
     '<div class="grid g2"><div class="field"><label class="label">Elemen</label><select class="select" id="ukE"><option value="">Semua elemen</option>' + els + '</select></div>' +
-    '<div class="field"><label class="label">Cari butir</label><input class="input" id="ukQ" placeholder="Kode, nama, atau kata dalam rubrik"></div></div>' +
+    '<div class="field"><label class="label">Cari sub-sub elemen</label><input class="input" id="ukQ" placeholder="Kode, nama, atau kata dalam rubrik"></div></div>' +
     '<div id="ukL" style="max-height:50vh;overflow:auto;display:grid;gap:6px"></div></div>' +
     '<div class="m-foot"><button class="btn ghost" id="ukBatal">Batal</button></div>', { wide: true });
   const paint = () => {
     const e = $('#ukE').value, q = $('#ukQ').value.trim().toLowerCase();
     const list = ks.filter(k => (!e || rootOf(k.Kode) === e) && (!q || (k.Kode + ' ' + k.Nama).toLowerCase().indexOf(q) > -1 || String(k.Rubrik || '').toLowerCase().indexOf(q) > -1));
-    $('#ukL').innerHTML = list.length ? list.map(k => '<button type="button" class="btn ghost" style="text-align:left;white-space:normal;justify-content:flex-start;width:100%' + (k.Kode === t.Kode ? ';opacity:.5' : '') + '" data-k="' + esc(k.Kode) + '"' + (k.Kode === t.Kode ? ' disabled' : '') + '><b>' + esc(k.Kode) + '</b>&nbsp;— ' + esc(k.Nama) + '</button>').join('') : '<div class="sm muted">Tidak ada butir yang cocok.</div>';
+    $('#ukL').innerHTML = list.length ? list.map(k => '<button type="button" class="btn ghost" style="text-align:left;white-space:normal;justify-content:flex-start;width:100%' + (k.Kode === t.Kode ? ';opacity:.5' : '') + '" data-k="' + esc(k.Kode) + '"' + (k.Kode === t.Kode ? ' disabled' : '') + '><b>' + esc(k.Kode) + '</b>&nbsp;— ' + esc(k.Nama) + '</button>').join('') : '<div class="sm muted">Tidak ada sub-sub elemen yang cocok.</div>';
     $$('#ukL button[data-k]', ov).forEach(b => b.onclick = () => ubahKriteriaSimpan(id, b.dataset.k));
   };
   $('#ukE').onchange = paint; $('#ukQ').oninput = debounce(paint, 120); $('#ukBatal').onclick = () => openTemuan(id); paint();
@@ -1132,7 +1152,7 @@ function temuanModal(opt) {
   opt = opt || {}; const a = curAudit(); if (!a) { toast('Pilih audit dahulu.', 'warn'); return; } if (a.Status === 'Disetujui') { toast('Audit sudah disetujui.', 'warn'); return; }
   const ks = S.d.kriteria.filter(k => k.Unit && k.Aktif).sort((x, y) => x.Urutan - y.Urutan), files = [];
   const ov = openModal(mHead('Catat temuan ketidaksesuaian', 'add_task') + '<div class="m-body">' +
-    '<div class="field"><label class="label">Butir kriteria SMKP *</label><select class="select" id="nwK">' + ks.map(k => '<option value="' + esc(k.Kode) + '"' + (opt.kode === k.Kode ? ' selected' : '') + '>' + esc(k.Kode) + ' — ' + esc(k.Nama.slice(0, 90)) + '</option>').join('') + '</select></div>' +
+    '<div class="field"><label class="label">Sub-sub elemen kriteria SMKP *</label><select class="select" id="nwK">' + ks.map(k => '<option value="' + esc(k.Kode) + '"' + (opt.kode === k.Kode ? ' selected' : '') + '>' + esc(k.Kode) + ' — ' + esc(k.Nama.slice(0, 90)) + '</option>').join('') + '</select></div>' +
     '<div class="grid g2"><div class="field"><label class="label">Lokasi / area</label><input class="input" id="nwL" list="dlLok2" value="' + esc(opt.lokasi || '') + '" placeholder="Contoh: Workshop Pit 3"><datalist id="dlLok2">' + lokasiOptions(a.ID).map(l => '<option value="' + esc(l) + '">').join('') + '</datalist></div><div class="field"><label class="label">Departemen auditee (PIC)</label><input class="input" id="nwD" list="dlDept2"><datalist id="dlDept2">' + deptOptions(a.ID).map(l => '<option value="' + esc(l) + '">').join('') + '</datalist></div></div>' +
     '<div class="field"><label class="label">Uraian ketidaksesuaian (fakta objektif) *</label><textarea class="textarea" id="nwU" placeholder="Kondisi yang ditemukan, data alat/dokumen…">' + esc(opt.uraian || '') + '</textarea></div>' +
     '<div class="field"><label class="label">Persyaratan / acuan yang tidak dipenuhi</label><textarea class="textarea" id="nwP" placeholder="Pasal peraturan, prosedur, atau standar"></textarea></div>' +
@@ -1271,7 +1291,7 @@ function rLaporan() {
   const inReview = a.Status === 'Review' || a.Status === 'Disetujui';
   h += '<div class="grid g2"><div class="card"><div class="sec-t">Kesiapan laporan</div>' +
     ck(inReview, 'Status audit: ' + esc(a.Status), 'Dokumen dibuat setelah audit berstatus Review (nilai terkunci).') +
-    ck(sk.terisi === sk.butir, 'Penilaian ' + sk.terisi + ' / ' + sk.butir + ' butir', 'Butir N/A tidak dihitung.', true) +
+    ck(sk.terisi === sk.butir, 'Penilaian ' + sk.terisi + ' / ' + sk.butir + ' sub-sub elemen', 'Sub-sub elemen N/A tidak dihitung.', true) +
     ck(!draft, draft ? draft + ' temuan belum ditetapkan kategorinya' : 'Semua temuan sudah berkategori', 'Lead Auditor menetapkan kategori final.', !!draft) +
     ck(!open, open ? open + ' temuan belum Closed' : 'Semua temuan Closed', 'Tidak menghalangi pembuatan laporan; status tampil di Lampiran II.', !!open) +
     ck(pr.length > 0, pr.length + ' praktik baik', 'Bagian 5.1.1 laporan.', !pr.length) +
@@ -1311,12 +1331,17 @@ function rLaporan() {
     '<div class="card mt16" style="margin-top:12px"><div class="flex between"><div class="sec-t" style="margin:0">Respon perusahaan terhadap pelaksanaan audit (Lampiran VI)</div>' + (isR('LEAD', 'ADMIN', 'AUDITEE') && a.Status !== 'Disetujui' ? '<button class="btn sm primary" onclick="responModal()"><span class="ms sm">add</span>Tambah</button>' : '') + '</div><div class="rowlist mt8" style="margin-top:8px">' +
     (rs.length ? rs.map(x => '<div class="card flat" style="background:var(--soft)"><div class="sm">' + esc(x.Uraian) + '</div><div class="muted sm mt8" style="margin-top:4px">' + esc(x.Oleh) + ' · ' + fmtD(x.TS) + '</div></div>').join('') : '<div class="muted sm">Belum ada respon.</div>') + '</div></div>';
   if (!isR('AUDITEE')) {
+    const nm6 = nmap(a.ID), nL6 = unitKr().filter(k => !isNA(a.ID, k.Kode) && Number(k.NilaiMaks) > 0 && nm6[k.Kode] !== undefined && Number(nm6[k.Kode]) >= Number(k.NilaiMaks)).length;
     const nL7 = (S.d.temuan || []).filter(t => t.AuditID === a.ID && KAT[t.Kategori] && t.Kategori !== 'OFI').length;
+    h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran VI — Formulir kesesuaian</div><div class="sm muted">Satu blok per sub-sub elemen yang bernilai penuh; isi Keterangan diambil dari catatan sub-sub elemen itu (bila kosong: praktik baik tersimpan, lalu draf dari rubrik nilai tertinggi). Periksa dan sesuaikan narasinya di Word sebelum ditandatangani.</div>' +
+      '<label class="flex mt8" style="margin-top:10px;gap:8px;align-items:center"><input type="checkbox" id="lpL6Cat"><span class="sm">Hanya yang sudah ada catatan / praktik baik (lewati yang masih draf rubrik)</span></label>' +
+      '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL6"><span class="ms">fact_check</span>Unduh Lampiran VI (.docx) · ' + nL6 + ' sub-sub elemen</button></div></div>';
     h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran VII — Formulir ketidaksesuaian</div><div class="sm muted">Satu formulir per temuan Kritikal/Mayor/Minor (2 halaman), nomor NC dipakai bersama per sub-elemen. Dibuat di perangkat ini sebagai berkas .docx terpisah dari laporan utama; tanda tangan diisi manual setelah dicetak.</div>' +
       '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL7"' + (nL7 ? '' : ' disabled') + '><span class="ms">description</span>Unduh Lampiran VII (.docx)' + (nL7 ? ' · ' + nL7 + ' temuan' : '') + '</button></div></div>';
   }
   el.innerHTML = h;
   const run = async (btn, fn) => { const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin" style="width:16px;height:16px;border-width:2px"></span>Memproses…'; await fn(); btn.innerHTML = old; btn.disabled = false; };
+  if ($('#lpL6')) $('#lpL6').onclick = function () { run(this, downloadLampiran6); };
   if ($('#lpL7')) $('#lpL7').onclick = function () { run(this, downloadLampiran7); };
   const upd = d => { Object.assign(a, d); S.dirty = {}; S.dirty.laporan = true; go('laporan'); snapSoon(); };
   if (canGen) $('#lpGen').onclick = function () { run(this, async () => { const r = await api('generateReport', { auditId: a.ID }); if (r.success) { await resync(true); toast('Draf ' + r.data.nomor + ' dibuat.' + ((r.data.peringatan || [])[0] ? ' ' + r.data.peringatan[0] : ''), (r.data.peringatan || []).length ? 'warn' : 'ok', 6000); } else toast(r.message, 'err', 6000); }); };
@@ -1374,7 +1399,7 @@ function paintMaster() {
   const f = S.filters.m, b = $('#mBody'), adm = isR('ADMIN');
   if (f.tab === 'elemen') {
     const tot = S.d.elemen.reduce((s, e) => s + Number(e.Bobot), 0);
-    b.innerHTML = '<div class="card table-wrap"><table class="t"><thead><tr><th>Kode</th><th>Elemen</th><th>Bobot</th><th>Butir dinilai</th><th>Nilai maks.</th></tr></thead><tbody>' + S.d.elemen.map(e => { const ks = unitKr().filter(k => k.Elemen === e.Kode && !k.NA); return '<tr><td class="b">' + esc(e.Kode) + '</td><td>' + esc(e.Nama) + '</td><td class="num">' + f0(e.Bobot * 100) + '%</td><td class="num">' + ks.length + '</td><td class="num">' + ks.reduce((s, k) => s + k.NilaiMaks, 0) + '</td></tr>'; }).join('') + '</tbody><tfoot><tr><td></td><td class="b">Total bobot</td><td class="b num">' + f0(tot * 100) + '%</td><td></td><td></td></tr></tfoot></table></div><div class="muted sm mt8" style="margin-top:8px">Bobot elemen mengikuti Kepdirjen dan dikunci (hanya baca).</div>'; return;
+    b.innerHTML = '<div class="card table-wrap"><table class="t"><thead><tr><th>Kode</th><th>Elemen</th><th>Bobot</th><th>Sub-sub elemen dinilai</th><th>Nilai maks.</th></tr></thead><tbody>' + S.d.elemen.map(e => { const ks = unitKr().filter(k => k.Elemen === e.Kode && !k.NA); return '<tr><td class="b">' + esc(e.Kode) + '</td><td>' + esc(e.Nama) + '</td><td class="num">' + f0(e.Bobot * 100) + '%</td><td class="num">' + ks.length + '</td><td class="num">' + ks.reduce((s, k) => s + k.NilaiMaks, 0) + '</td></tr>'; }).join('') + '</tbody><tfoot><tr><td></td><td class="b">Total bobot</td><td class="b num">' + f0(tot * 100) + '%</td><td></td><td></td></tr></tfoot></table></div><div class="muted sm mt8" style="margin-top:8px">Bobot elemen mengikuti Kepdirjen dan dikunci (hanya baca).</div>'; return;
   }
   if (f.tab === 'param') {
     b.innerHTML = '<div class="card"><div class="rowlist">' + PARAM_META.map(m => '<div class="field"><label class="label">' + esc(m[1]) + (m[2] ? ' <span class="chip maj" style="margin-left:6px"><span class="ms sm">lock</span>Regulasi</span>' : '') + '</label><div class="flex">' + (m[3] === 'ta' ? '<textarea class="textarea" rows="3" data-k="' + m[0] + '"' + (adm ? '' : ' disabled') + '>' + esc(P(m[0])) + '</textarea>' : '<input class="input" data-k="' + m[0] + '" value="' + esc(P(m[0])) + '"' + (adm ? '' : ' disabled') + '>') + (adm ? '<button class="btn sm primary" data-k="' + m[0] + '" data-l="' + m[2] + '" onclick="saveParam(this)">Simpan</button>' : '') + '</div></div>').join('') + '</div></div>'; return;
