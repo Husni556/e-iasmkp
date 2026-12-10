@@ -315,7 +315,7 @@ function ctCetakPdf(a) {
 
 /* ---------- dikte suara di form Temuan (v3.1.0) ----------
    Tombol mikrofon ditempel di bawah kolom teks temuan (uraian, persyaratan, akar masalah). Memakai mesin ctMulaiDikte yang sama dengan Catatan. */
-const DIKTE_SEL = '#nwU, #nwP, textarea[data-f="Uraian"], textarea[data-f="Persyaratan"], textarea[data-f="AkarMasalah"]';
+const DIKTE_SEL = '#nwU, #nwP, #pcK, #pcC, textarea[data-f="Uraian"], textarea[data-f="Persyaratan"], textarea[data-f="AkarMasalah"]';
 function dikteTempel(root) {
   if (!root || !ctDikteSupport()) return;
   root.querySelectorAll(DIKTE_SEL).forEach(t => {
