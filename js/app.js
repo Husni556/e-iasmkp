@@ -802,8 +802,8 @@ function auditModal(id) {
   $('#auDSalinGo').onclick = () => { const x = auditById($('#auDSalin').value); if (!x) { toast('Pilih audit sumber dahulu.', 'warn'); return; } const n = tambahDept(deptList(x.DeptAuditee)); toast(n ? n + ' departemen disalin.' : 'Semua departemen sudah ada.', 'ok'); };
   $('#auGo', ov).onclick = async () => {
     const nama = $('#auN').value.trim(); if (!nama) { toast('Nama audit wajib diisi.', 'err'); return; }
-    if (a.ID && a.Status === 'Berjalan' && !(await confirmBox('Audit sedang berjalan', 'Perubahan ini langsung berlaku untuk seluruh tim dan auditee pada audit <b>' + esc(a.Nama) + '</b>. Lanjutkan menyimpan?', 'Simpan perubahan', 'orange'))) return;
     const rec = { ID: a.ID || uid(), Nama: nama, Tahun: Number($('#auY').value) || new Date().getFullYear(), Jenis: $('#auJ').value, TglMulai: $('#auM').value, TglSelesai: $('#auS').value, TglPembukaan: $('#auB').value, TglPenutupan: $('#auT').value, LingkupLokasi: $('#auL').value.trim(), DeptAuditee: $('#auD').value.trim(), JumlahLokasi: Number($('#auJL').value) || 0 };
+    if (a.ID && a.Status === 'Berjalan' && !(await confirmBox('Audit sedang berjalan', 'Perubahan ini langsung berlaku untuk seluruh tim dan auditee pada audit <b>' + esc(a.Nama) + '</b>. Lanjutkan menyimpan?', 'Simpan perubahan', 'orange'))) return;
     if (!a.ID) { rec.Status = 'Draft'; rec.DibuatOleh = S.user.email; rec.TglDibuat = nowIso(); }
     save('Audit', rec); if (!a.ID) { S.audit = rec.ID; ls.set('iasmkp_audit', rec.ID); } closeModal(); renderAuditSel(); touch(); toast('Audit disimpan.', 'ok');
   };
