@@ -677,20 +677,35 @@ async function downloadFormulir() {
     toast('Formulir Excel diunduh', 'ok');
   } catch (e) { toast('Gagal membuat formulir: ' + e.message, 'err'); }
 }
-/** Lampiran II (rekapitulasi ketidaksesuaian) — .docx dibuat di browser dari temuan Kritikal/Mayor/Minor. */
-async function downloadLampiran2() {
+/** Lampiran VIII (rekapitulasi ketidaksesuaian) — .docx dibuat di browser dari temuan Kritikal/Mayor/Minor. */
+async function downloadLampiran8() {
   const a = curAudit(); if (!a) return;
   try {
     if (!window.JSZip) await loadScript('./js/vendor/jszip.min.js');
-    if (!window.Lampiran2) await loadScript('./js/lampiran2.js');
+    if (!window.Lampiran8) await loadScript('./js/lampiran8.js');
     const lead = (S.d.penugasan || []).find(p => p.AuditID === a.ID && p.Peran === 'Lead Auditor');
-    const f = window.Lampiran2.susun({ audit: a, temuan: S.d.temuan, params: S.d.params, auditor: (lead && lead.Nama) || (S.user && S.user.nama) || '' });
+    const f = window.Lampiran8.susun({ audit: a, temuan: S.d.temuan, params: S.d.params, auditor: (lead && lead.Nama) || (S.user && S.user.nama) || '' });
     if (!f.baris.length) { toast('Belum ada ketidaksesuaian berkategori Kritikal/Mayor/Minor.', 'warn'); return; }
-    const bin = await window.Lampiran2.build(window.JSZip, f);
+    const bin = await window.Lampiran8.build(window.JSZip, f);
     const u = URL.createObjectURL(new Blob([bin], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })), l = document.createElement('a');
-    l.href = u; l.download = 'Lampiran_II_Rekapitulasi_Ketidaksesuaian_' + a.Tahun + '.docx'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 3000);
-    toast('Lampiran II dibuat: ' + f.baris.length + ' nomor ketidaksesuaian.', 'ok', 5000);
-  } catch (e) { toast('Gagal membuat Lampiran II: ' + (e.message || e), 'err'); }
+    l.href = u; l.download = 'Lampiran_VIII_Rekapitulasi_Ketidaksesuaian_' + a.Tahun + '.docx'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 3000);
+    toast('Lampiran VIII dibuat: ' + f.baris.length + ' nomor ketidaksesuaian.', 'ok', 5000);
+  } catch (e) { toast('Gagal membuat Lampiran VIII: ' + (e.message || e), 'err'); }
+}
+/** Lampiran IX (formulir rekomendasi & peluang perbaikan / OFI) — .docx dibuat di browser dari temuan berkategori OFI. */
+async function downloadLampiran9() {
+  const a = curAudit(); if (!a) return;
+  try {
+    if (!window.JSZip) await loadScript('./js/vendor/jszip.min.js');
+    if (!window.Lampiran9) await loadScript('./js/lampiran9.js');
+    const lead = (S.d.penugasan || []).find(p => p.AuditID === a.ID && p.Peran === 'Lead Auditor');
+    const f = window.Lampiran9.susun({ audit: a, temuan: S.d.temuan, kriteria: S.d.kriteria, elemen: S.d.elemen, users: S.d.users, params: S.d.params, auditor: (lead && lead.Nama) || (S.user && S.user.nama) || '' });
+    if (!f.jumlah) { toast('Belum ada OFI (peluang untuk perbaikan).', 'warn'); return; }
+    const bin = await window.Lampiran9.build(window.JSZip, f);
+    const u = URL.createObjectURL(new Blob([bin], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })), l = document.createElement('a');
+    l.href = u; l.download = 'Lampiran_IX_Formulir_OFI_' + a.Tahun + '.docx'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 3000);
+    toast('Lampiran IX dibuat: ' + f.jumlah + ' OFI dalam ' + f.forms.length + ' formulir.', 'ok', 5000);
+  } catch (e) { toast('Gagal membuat Lampiran IX: ' + (e.message || e), 'err'); }
 }
 /** Lampiran VI (formulir kesesuaian) — .docx dibuat di browser dari sub-sub elemen bernilai penuh. */
 async function downloadLampiran6() {
@@ -1262,7 +1277,7 @@ async function verifyPica(id, ok) {
 }
 function rPica() {
   const el = $('#page-pica'), a = curAudit();
-  let h = '<div class="ph"><div><div class="crumb"><b>Kepdirjen 185.K/37.04/DJB/2019</b> · Lampiran II PICA</div><h1>Tindak Lanjut & PICA</h1><p>Plan · Implement · Check · Action — ' + (a ? esc(a.Nama) : '') + '</p></div></div>';
+  let h = '<div class="ph"><div><div class="crumb"><b>Kepdirjen 185.K/37.04/DJB/2019</b> · Lampiran VIII PICA</div><h1>Tindak Lanjut & PICA</h1><p>Plan · Implement · Check · Action — ' + (a ? esc(a.Nama) : '') + '</p></div></div>';
   if (!a) { el.innerHTML = h + emptyBox('task_alt', 'Belum ada audit', 'Pilih audit terlebih dahulu.'); return; }
   const ts = S.d.temuan.filter(t => t.AuditID === a.ID && t.Kategori !== 'OFI'), ps = picaStats(a.ID), tab = S.filters.p.tab;
   const m = (lbl, n, cls, sub) => '<div class="card kpi" style="padding:12px"><div class="k-top"><span class="sm">' + lbl + '</span><span class="chip ' + cls + '">●</span></div><div class="big num" style="font-size:28px;line-height:34px">' + n + '<small>' + sub + '</small></div></div>';
@@ -1306,7 +1321,7 @@ function rLaporan() {
     ck(inReview, 'Status audit: ' + esc(a.Status), 'Dokumen dibuat setelah audit berstatus Review (nilai terkunci).') +
     ck(sk.terisi === sk.butir, 'Penilaian ' + sk.terisi + ' / ' + sk.butir + ' sub-sub elemen', 'Sub-sub elemen N/A tidak dihitung.', true) +
     ck(!draft, draft ? draft + ' temuan belum ditetapkan kategorinya' : 'Semua temuan sudah berkategori', 'Lead Auditor menetapkan kategori final.', !!draft) +
-    ck(!open, open ? open + ' temuan belum Closed' : 'Semua temuan Closed', 'Tidak menghalangi pembuatan laporan; status tampil di Lampiran II.', !!open) +
+    ck(!open, open ? open + ' temuan belum Closed' : 'Semua temuan Closed', 'Tidak menghalangi pembuatan laporan; status tampil di Lampiran VIII.', !!open) +
     ck(pr.length > 0, pr.length + ' praktik baik', 'Bagian 5.1.1 laporan.', !pr.length) +
     ck(!!(buka && buka.Tanggal) && !!(tutup && tutup.Tanggal), 'Pertemuan pembukaan & penutupan', 'Lampiran III dan IV (daftar hadir: ' + hd('Pembukaan') + ' / ' + hd('Penutupan') + ').', !(buka && tutup)) +
     ck(rs.length > 0, rs.length + ' respon perusahaan', 'Lampiran VI.', !rs.length) + '</div>' +
@@ -1319,9 +1334,9 @@ function rLaporan() {
   const canTerbit = isR('LEAD', 'ADMIN') && a.Status === 'Disetujui' && !!draf, canTarik = isR('LEAD', 'ADMIN') && !!terbit, canScan = isR('LEAD', 'ADMIN');
   const cur = terbit || draf, vUrl = k => location.href.split('#')[0] + '#/verifikasi/' + k;
   const lnk = (u, t, ic) => u ? '<a class="btn ghost sm" href="' + esc(u) + '" target="_blank" rel="noopener"><span class="ms sm">' + ic + '</span>' + t + '</a>' : '';
-  const tplOk = !!P('TEMPLATE_DOCX_ID');
+  const tplOk = !!P('TEMPLATE_DOCX_ID'), tplOkB = !!P('TEMPLATE_DOCX_ID_B');
   h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Dokumen laporan</div><div class="muted sm">Laporan disusun dari <b>template .docx</b> yang meniru Laporan Internal Audit SMKP 2025 (sampul, daftar isi, tabel per sub-elemen, grafik radar, tanda tangan, Lampiran I–VI). ' + (tplOk ? '<span class="chip ok">Template terpasang</span>' : '<span class="chip maj">Template belum diunggah — memakai format cadangan Google Docs</span>') + '</div>' +
-    (isR('ADMIN') ? '<div class="flex wrap mt8" style="margin-top:10px"><label class="btn ghost" style="cursor:pointer"><span class="ms">upload_file</span>' + (tplOk ? 'Ganti template .docx' : 'Unggah template .docx') + '<input type="file" id="lpTpl" accept=".docx" hidden></label></div>' : '') +
+    (isR('ADMIN') ? '<div class="flex wrap mt8" style="margin-top:10px"><label class="btn ghost" style="cursor:pointer"><span class="ms">upload_file</span>' + (tplOk ? 'Ganti template .docx' : 'Unggah template .docx') + '<input type="file" id="lpTpl" accept=".docx" hidden></label><label class="btn ghost" style="cursor:pointer"><span class="ms">upload_file</span>' + (tplOkB ? 'Ganti template Format B (Rev 2)' : 'Unggah template Format B (Rev 2)') + '<input type="file" id="lpTplB" accept=".docx" hidden></label>' + (tplOkB ? '<span class="chip ok">Format B terpasang</span>' : '<span class="chip maj">Format B belum diunggah</span>') + '</div>' : '') +
     (why => why.length ? '<div class="banner info mt8" style="margin-top:10px"><span class="ms">lock</span><div><b>Tombol laporan belum aktif karena:</b><span class="sm">' + why.join('<br>') + '</span></div></div>' : '')([
       !isR('LEAD', 'ADMIN') ? '• Pembuatan &amp; penerbitan laporan hanya untuk Lead Auditor / Admin (peranmu: ' + esc(ROLE_LABEL[S.user.role]) + ').' : '',
       isR('LEAD', 'ADMIN') && !inReview && !terbit ? '• “Buat draf laporan” aktif saat status audit <b>Review</b> (sekarang: ' + esc(a.Status) + '). Ubah status di Jadwal &amp; Penugasan setelah penilaian selesai.' : '',
@@ -1330,6 +1345,7 @@ function rLaporan() {
       !a.LaporanDocUrl ? '• Tombol PDF/Docx aktif setelah draf laporan dibuat.' : '',
       !tplOk ? '• Template .docx belum terpasang (Admin: “Unggah template .docx”).' : ''
     ].filter(Boolean)) +
+    '<div class="flex wrap mt8" style="margin-top:10px;align-items:center;gap:8px"><label class="sm muted" for="lpFmt">Jenis laporan</label><select id="lpFmt" class="inp" style="max-width:340px"><option value="A"' + (S.fmtLap !== 'B' ? ' selected' : '') + '>Format A — susunan 2025 (Kepdirjen)</option><option value="B"' + (S.fmtLap === 'B' ? ' selected' : '') + '>Format B — Rev 2 (praktik baik per elemen)</option></select></div>' +
     '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpGen"' + (canGen ? '' : ' disabled') + '><span class="ms">auto_awesome</span>' + (a.LaporanDocUrl ? 'Buat ulang draf' : 'Buat draf laporan') + '</button>' +
     '<button class="btn ghost" id="lpPdf"' + (canExp ? '' : ' disabled') + '><span class="ms">picture_as_pdf</span>PDF (draf)</button><button class="btn ghost" id="lpDocx"' + (canExp ? '' : ' disabled') + '><span class="ms">article</span>Ekspor Docx</button></div>' +
     '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn orange" id="lpTerbit"' + (canTerbit ? '' : ' disabled') + ' title="Hanya untuk audit berstatus Disetujui"><span class="ms">verified</span>Terbitkan (unggah PDF final)</button><button class="btn ghost" id="lpTarik"' + (canTarik ? '' : ' hidden') + '><span class="ms">undo</span>Tarik dokumen</button><button class="btn ghost" id="lpScan"' + (canScan ? '' : ' hidden') + '><span class="ms">manage_search</span>Pindai placeholder template</button></div>' +
@@ -1347,8 +1363,11 @@ function rLaporan() {
     const nL6 = pbAktif(a.ID).length;
     const nL7 = (S.d.temuan || []).filter(t => t.AuditID === a.ID && KAT[t.Kategori] && t.Kategori !== 'OFI').length;
     const cN = counts(a.ID), nL2 = cN.Kritikal + cN.Mayor + cN.Minor;
-    h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran II — Rekapitulasi ketidaksesuaian</div><div class="sm muted">Satu baris per nomor NC (Kritikal, Mayor, Minor), lengkap dengan deskripsi, kategori, batas waktu perbaikan, dan jumlah temuan per kategori. Dibuat di perangkat ini sebagai berkas .docx; tanda tangan diisi manual setelah dicetak.</div>' +
-      '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL2"' + (nL2 ? '' : ' disabled') + '><span class="ms">table_chart</span>Unduh Lampiran II (.docx)' + (nL2 ? ' · ' + nL2 + ' nomor NC' : '') + '</button></div></div>';
+    const nL9 = (S.d.temuan || []).filter(t => t.AuditID === a.ID && t.Kategori === 'OFI').length;
+    h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran VIII — Rekapitulasi ketidaksesuaian</div><div class="sm muted">Satu baris per nomor NC (Kritikal, Mayor, Minor), lengkap dengan deskripsi, kategori, batas waktu perbaikan, dan jumlah temuan per kategori. Dibuat di perangkat ini sebagai berkas .docx; tanda tangan diisi manual setelah dicetak.</div>' +
+      '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL8"' + (nL2 ? '' : ' disabled') + '><span class="ms">table_chart</span>Unduh Lampiran VIII (.docx)' + (nL2 ? ' · ' + nL2 + ' nomor NC' : '') + '</button></div></div>';
+    h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran IX — Formulir rekomendasi &amp; peluang perbaikan (OFI)</div><div class="sm muted">Satu formulir per auditor pengusul, berisi OFI (elemen, sub elemen, rekomendasi) dan baris tanda tangan auditor. Dibuat di perangkat ini sebagai berkas .docx; tanda tangan diisi manual setelah dicetak.</div>' +
+      '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL9"' + (nL9 ? '' : ' disabled') + '><span class="ms">lightbulb</span>Unduh Lampiran IX (.docx)' + (nL9 ? ' · ' + nL9 + ' OFI' : '') + '</button></div></div>';
     h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran VI — Formulir kesesuaian</div><div class="sm muted">Satu blok per kesesuaian (KS-nnn): sub / sub-sub elemen bernilai penuh yang punya catatan, ditambah yang diketik manual. Isinya sama dengan bagian 5.1.1 laporan. Periksa narasinya di Word sebelum ditandatangani.</div>' +
             '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL6"><span class="ms">fact_check</span>Unduh Lampiran VI (.docx) · ' + nL6 + ' kesesuaian</button></div></div>';
     h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran VII — Formulir ketidaksesuaian</div><div class="sm muted">Satu formulir per temuan Kritikal/Mayor/Minor (2 halaman), nomor NC dipakai bersama per sub-elemen. Dibuat di perangkat ini sebagai berkas .docx terpisah dari laporan utama; tanda tangan diisi manual setelah dicetak.</div>' +
@@ -1356,19 +1375,22 @@ function rLaporan() {
   }
   el.innerHTML = h;
   const run = async (btn, fn) => { const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin" style="width:16px;height:16px;border-width:2px"></span>Memproses…'; await fn(); btn.innerHTML = old; btn.disabled = false; };
-  if ($('#lpL2')) $('#lpL2').onclick = function () { run(this, downloadLampiran2); };
+  if ($('#lpL8')) $('#lpL8').onclick = function () { run(this, downloadLampiran8); };
+  if ($('#lpL9')) $('#lpL9').onclick = function () { run(this, downloadLampiran9); };
   if ($('#lpL6')) $('#lpL6').onclick = function () { run(this, downloadLampiran6); };
   if ($('#lpL7')) $('#lpL7').onclick = function () { run(this, downloadLampiran7); };
   const upd = d => { Object.assign(a, d); S.dirty = {}; S.dirty.laporan = true; go('laporan'); snapSoon(); };
-  if (canGen) $('#lpGen').onclick = function () { run(this, async () => { const r = await api('generateReport', { auditId: a.ID }); if (r.success) { await resync(true); toast('Draf ' + r.data.nomor + ' dibuat.' + ((r.data.peringatan || [])[0] ? ' ' + r.data.peringatan[0] : ''), (r.data.peringatan || []).length ? 'warn' : 'ok', 6000); } else toast(r.message, 'err', 6000); }); };
+  if (canGen) $('#lpGen').onclick = function () { run(this, async () => { const fm = ($('#lpFmt') && $('#lpFmt').value) || 'A'; if (fm === 'B' && !tplOkB) { toast('Template Format B belum diunggah. Admin: unggah dulu di kartu Dokumen laporan.', 'warn', 6000); return; } const r = await api('generateReport', { auditId: a.ID, format: fm }); if (r.success) { await resync(true); toast('Draf ' + r.data.nomor + ' dibuat.' + ((r.data.peringatan || [])[0] ? ' ' + r.data.peringatan[0] : ''), (r.data.peringatan || []).length ? 'warn' : 'ok', 6000); } else toast(r.message, 'err', 6000); }); };
   if (canTerbit) $('#lpTerbit').onclick = function () { const b = this;
     const ov = openModal(mHead('Terbitkan laporan', 'verified') + '<div class="m-body"><div class="muted sm">Buka draf .docx di Word, perbarui daftar isi (F9), lalu <b>Simpan sebagai PDF</b> dan unggah di sini. Server menghitung hash SHA-256 dari PDF itu dan menyegelnya; dokumen lalu dibekukan. Perubahan sesudahnya hanya lewat <b>Tarik dokumen</b>.</div><div class="field mt8" style="margin-top:12px"><label class="label">PDF final laporan (disarankan)</label><input type="file" id="tbPdf" accept="application/pdf" class="input"></div><div class="muted sm">Tanpa berkas, server mencoba mengonversi sendiri (tampilan bisa berbeda dari Word).</div></div><div class="m-foot"><button class="btn ghost" onclick="closeModal()">Batal</button><button class="btn orange" id="tbGo">Terbitkan</button></div>', { sm: true });
     $('#tbGo', ov).onclick = () => { const f = $('#tbPdf', ov).files[0]; closeModal(); run(b, async () => {
       let pdfB64 = ''; if (f) { if (f.size > 20e6) { toast('PDF terlalu besar (maks 20 MB).', 'err'); return; } pdfB64 = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.readAsDataURL(f); }); }
       const r = await api('terbitLaporan', { auditId: a.ID, pdfB64 }); if (r.success) { await resync(true); toast('Laporan TERBIT: ' + r.data.nomor, 'ok', 6000); } else toast(r.message, 'err', 6000); }); }; };
   if (canTarik) $('#lpTarik').onclick = function () { dialog('Tarik dokumen terbit', '<div class="field"><label class="label">Alasan penarikan *</label><textarea class="textarea" id="dgIn"></textarea></div>', 'Tarik', 'orange').then(al => { if (al) api('tarikLaporan', { auditId: a.ID, alasan: al }).then(async r => { if (r.success) { await resync(true); toast('Dokumen ditarik. Buat draf baru bila perlu.', 'ok'); } else toast(r.message, 'err', 6000); }); }); };
-  if (isR('ADMIN') && $('#lpTpl')) $('#lpTpl').onchange = function () { const f = this.files[0]; if (!f) return; if (f.size > 12e6) { toast('Template terlalu besar (maks 12 MB).', 'err'); return; } const fr = new FileReader(); fr.onload = async () => { const r = await api('uploadTemplate', { b64: String(fr.result).split(',')[1] }); if (r.success) { S.d.params.TEMPLATE_DOCX_ID = r.data.id; toast(r.message + ' ' + r.data.skalar + ' placeholder, ' + r.data.blok + ' blok, ' + r.data.baris + ' baris berulang.' + (r.data.tidakDikenal.length ? ' Tidak dikenal: ' + r.data.tidakDikenal.slice(0, 4).join(', ') : ''), r.data.tidakDikenal.length ? 'warn' : 'ok', 7000); go('laporan'); } else toast(r.message, 'err', 7000); }; fr.readAsDataURL(f); };
-  if (canScan) $('#lpScan').onclick = function () { run(this, async () => { const r = await api('deScan', {}); if (!r.success) { toast(r.message, 'err', 6000); return; } const d = r.data;
+  const pasangTpl = (idEl, fmt) => { if (isR('ADMIN') && $(idEl)) $(idEl).onchange = function () { const f = this.files[0]; if (!f) return; if (f.size > 12e6) { toast('Template terlalu besar (maks 12 MB).', 'err'); return; } const fr = new FileReader(); fr.onload = async () => { const r = await api('uploadTemplate', { b64: String(fr.result).split(',')[1], format: fmt }); if (r.success) { S.d.params[fmt === 'B' ? 'TEMPLATE_DOCX_ID_B' : 'TEMPLATE_DOCX_ID'] = r.data.id; toast(r.message + ' ' + r.data.skalar + ' placeholder, ' + r.data.blok + ' blok, ' + r.data.baris + ' baris berulang.' + (r.data.tidakDikenal.length ? ' Tidak dikenal: ' + r.data.tidakDikenal.slice(0, 4).join(', ') : ''), r.data.tidakDikenal.length ? 'warn' : 'ok', 7000); go('laporan'); } else toast(r.message, 'err', 7000); }; fr.readAsDataURL(f); }; };
+  pasangTpl('#lpTpl', 'A'); pasangTpl('#lpTplB', 'B');
+  if ($('#lpFmt')) $('#lpFmt').onchange = function () { S.fmtLap = this.value; };
+  if (canScan) $('#lpScan').onclick = function () { run(this, async () => { const r = await api('deScan', { format: ($('#lpFmt') && $('#lpFmt').value) || 'A' }); if (!r.success) { toast(r.message, 'err', 6000); return; } const d = r.data;
     const rows = d.ada ? (d.kunci.map(k => '<tr><td><code>{{' + esc(k.kunci) + (k.pengubah.length ? '|' + esc(k.pengubah.join('|')) : '') + '}}</code></td><td>' + (k.dikenal ? '<span class="chip ok">dikenal</span>' : '<span class="chip crit">tidak dikenal</span>') + '</td></tr>').join('') || '<tr><td colspan="2" class="muted">Tidak ada placeholder.</td></tr>') : '';
     openModal(mHead('Pindai template', 'manage_search') + '<div class="m-body">' + (d.ada ? '<div class="muted sm">Template: <b>' + esc(d.nama) + '</b>. ' + esc(r.message) + (d.blokTidakDidukung.length ? ' Sintaks blok belum didukung: ' + esc(d.blokTidakDidukung.join(', ')) + '.' : '') + '</div><table class="tbl mt8" style="margin-top:8px"><tbody>' + rows + '</tbody></table>' : '<div class="muted">' + esc(r.message) + '</div>') +
       '<div class="sec-t mt16" style="margin-top:14px">Placeholder yang tersedia</div><div class="sm">' + d.tersedia.map(k => '<div><code>{{' + esc(k.kunci) + '}}</code> — ' + esc(k.arti) + '</div>').join('') + '</div><div class="muted sm mt8" style="margin-top:8px">Pengubah: |kapital |kecil |judul |ribuan |rupiah |tanggal |bawaan:teks</div></div><div class="m-foot"><button class="btn primary" onclick="closeModal()">Tutup</button></div>', { wide: true }); }); };
