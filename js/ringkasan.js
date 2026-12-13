@@ -23,7 +23,7 @@ function rsData(a) {
   const tim = (S.d.penugasan || []).filter(p => p.AuditID === a.ID).reduce((m, p) => { const k = p.Nama || p.Email; if (!m.some(x => x.nama === k)) m.push({ nama: k, peran: p.Peran || '' }); return m; }, []);
   return {
     a, sk, c, kritikal: kat('Kritikal'), mayor: kat('Mayor'), minor: kat('Minor'), ofi: kat('OFI'), draft: ts.filter(t => !t.Kategori).length,
-    praktik: S.d.praktik.filter(x => x.AuditID === a.ID).sort((x, y) => String(x.Kode).localeCompare(String(y.Kode), 'id', { numeric: true })),
+    praktik: S.d.praktik.filter(x => x.AuditID === a.ID && !x.Nonaktif).sort((x, y) => String(x.Kode).localeCompare(String(y.Kode), 'id', { numeric: true })),
     fase, terdekat, rendah, tim, perusahaan: P('NAMA_PERUSAHAAN') || P('NAMA') || '', final: a.Status === 'Disetujui'
   };
 }
@@ -142,7 +142,7 @@ async function rsBuat(o) {
 
   /* 7. Praktik baik & OFI */
   if (o.praktik) {
-    const item = d.praktik.map(p => ({ jenis: 'Praktik baik', judul: p.Kode + ' ' + rsPotong(kriNama(p.Kode), 60), isi: rsPotong(p.Uraian, 330), warna: W.hijau }))
+    const item = d.praktik.map(p => ({ jenis: 'Praktik baik', judul: (p.Nomor ? p.Nomor + ' · ' : '') + p.Kode + ' ' + rsPotong(kriNama(p.Kode), 55), isi: rsPotong(p.Uraian, 330), warna: W.hijau }))
       .concat(d.ofi.map(t => ({ jenis: 'OFI', judul: t.Kode + ' ' + rsPotong(kriNama(t.Kode), 60), isi: rsPotong(t.Uraian, 330), warna: W.OFI })));
     if (!item.length) { const s = dasar('Praktik baik & OFI'); s.addText('Belum ada praktik baik atau OFI yang dicatat pada audit ini.', { x: 0.5, y: 2.6, w: 12.3, h: 1, fontFace: FONT, fontSize: 20, color: W.abu, align: 'center' }); }
     for (let i = 0; i < item.length; i += 4) {

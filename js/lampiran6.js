@@ -1,11 +1,10 @@
 /* E-IASMKP © 2026 Husni Syahuri. Hak cipta dilindungi; dilarang menyalin atau menyebarluaskan tanpa izin pembuat. */
 /* E-IASMKP — Lampiran VI: Formulir Kesesuaian Audit Penerapan SMKP.
  * Dibuat di browser (JSZip) dari sub-sub elemen yang bernilai penuh. Tanpa server. Berjalan juga di Node (untuk uji).
- * Isi "Keterangan" diambil berurutan: (1) catatan sub-sub elemen, (2) praktik baik yang sudah disimpan, (3) draf dari rubrik nilai tertinggi.
+ * v3.2: sumber = tabel Praktik_Baik (Kesesuaian) yang aktif pada audit: otomatis dari catatan sub / sub-sub elemen bernilai penuh + entri manual. Bernomor KS-nnn.
  *
- * Lampiran6.susun(d, opsi) -> { perusahaan, tglAudit, auditor, auditi, tglTtd, butir[] }
- *   d = { audit, unit[], nilai{kode:{n,c,a}}, elemen[], praktik[], params, auditor, fallback(kode) }
- *   opsi.hanyaCatatan = true -> lewati butir yang tidak punya catatan/praktik baik
+ * Lampiran6.susun(d) -> { perusahaan, tglAudit, auditor, auditi, tglTtd, butir[] }
+ *   d = { audit, unit[], elemen[], praktik[], params, auditor }
  * Lampiran6.build(JSZip, form) -> Promise<Uint8Array>
  */
 (function (root) {
@@ -26,25 +25,18 @@
     return 0;
   }
 
-  function susun(d, opsi) {
-    opsi = opsi || {};
-    var a = d.audit || {}, P = d.params || {}, el = {}, nl = d.nilai || {}, pb = {};
+  function susun(d) {
+    var a = d.audit || {}, P = d.params || {}, el = {}, un = {};
     (d.elemen || []).forEach(function (e) { el[e.Kode] = e; });
-    (d.praktik || []).forEach(function (p) { if (p.AuditID === a.ID && p.Kode) (pb[p.Kode] = pb[p.Kode] || []).push(String(p.Uraian || '').trim()); });
-    var out = [];
-    (d.unit || []).slice().sort(function (x, y) { return (x.Urutan - y.Urutan) || urutKode(x.Kode, y.Kode); }).forEach(function (k) {
-      var v = nl[k.Kode]; if (!v || v.a) return;                                   // belum dinilai / N/A
-      if (!(Number(k.NilaiMaks) > 0) || v.n === '' || v.n === null || v.n === undefined || Number(v.n) < Number(k.NilaiMaks)) return;   // bukan nilai penuh
-      var cat = String(v.c || '').trim(), sumber = 'catatan', teks = cat;
-      if (!teks) { var p = (pb[k.Kode] || pb[subOf(k.Kode)] || []).filter(Boolean); if (p.length) { teks = p.join('\n'); sumber = 'praktik'; } }
-      if (!teks) { teks = String((d.fallback && d.fallback(k.Kode)) || '').trim(); sumber = 'rubrik'; }
-      if (opsi.hanyaCatatan && sumber === 'rubrik') return;
-      if (!teks) return;
-      var e = el[k.Elemen], lvl = k.Level === 'sub' ? 'Sub Elemen ' : 'Sub Sub Elemen ';
-      out.push({ kode: k.Kode, elemen: 'Elemen ' + k.Elemen + (e && e.Nama ? ' ' + e.Nama : ''), sub: lvl + k.Kode + (k.Nama ? ' ' + k.Nama : ''), ket: teks, sumber: sumber });
-    });
+    (d.unit || []).forEach(function (k) { un[k.Kode] = k; });
+    var out = (d.praktik || []).filter(function (p) { return p.AuditID === a.ID && !p.Nonaktif && String(p.Uraian || '').trim(); })
+      .sort(function (x, y) { return urutKode(x.Kode, y.Kode) || String(x.Nomor || '').localeCompare(String(y.Nomor || '')); })
+      .map(function (p) {
+        var k = un[p.Kode] || {}, ek = k.Elemen || String(p.Kode).split('.')[0], e = el[ek], lvl = (k.Level === 'subsub' || String(p.Kode).split('.').length > 2) ? 'Sub Sub Elemen ' : 'Sub Elemen ';
+        return { kode: p.Kode, nomor: p.Nomor || '', elemen: 'Elemen ' + ek + (e && e.Nama ? ' ' + e.Nama : ''), sub: lvl + p.Kode + (k.Nama ? ' ' + k.Nama : ''), ket: String(p.Uraian).trim(), sumber: p.Sumber === 'Otomatis' ? 'catatan' : 'manual' };
+      });
     return { perusahaan: P.NAMA_PERUSAHAAN || '', tglAudit: rentang(a.TglMulai, a.TglSelesai), auditor: d.auditor || '', auditi: d.auditi || P.PJO_NAMA || '', tglTtd: tgl(a.TglSelesai), butir: out,
-      ringkas: { catatan: out.filter(function (x) { return x.sumber === 'catatan'; }).length, praktik: out.filter(function (x) { return x.sumber === 'praktik'; }).length, rubrik: out.filter(function (x) { return x.sumber === 'rubrik'; }).length } };
+      ringkas: { catatan: out.filter(function (x) { return x.sumber === 'catatan'; }).length, manual: out.filter(function (x) { return x.sumber === 'manual'; }).length } };
   }
 
   /* ---------- OOXML ---------- */
@@ -67,9 +59,10 @@
     x += tbl([L, R], [kv('Nama Perusahaan', f.perusahaan), sp, kv('Tanggal Audit', f.tglAudit)]);
     x += para('Uraian Kesesuaian', { b: 1, before: 200, after: 100, keepNext: true });
     var c1 = 2000, c2 = W - c1;
-    if (!f.butir.length) x += para('Belum ada sub-sub elemen bernilai penuh pada audit ini.');
+    if (!f.butir.length) x += para('Belum ada kesesuaian pada audit ini.');
     f.butir.forEach(function (b) {
       x += tbl([c1, c2], [
+        row([cell(c1, para('Nomor', { b: 1 })), cell(c2, para(b.nomor || '-', { b: 1 }))], { cant: 1 }),
         row([cell(c1, para('Elemen', { b: 1 })), cell(c2, para(b.elemen))], { cant: 1 }),
         row([cell(c1, para(b.sub.indexOf('Sub Elemen') === 0 ? 'Sub Elemen' : 'Sub Sub Elemen', { b: 1 })), cell(c2, para(b.sub.replace(/^Sub (Sub )?Elemen /, '')))], { cant: 1 }),
         row([cell(c1, para('Keterangan', { b: 1 })), cell(c2, paras(b.ket, { jc: 'both' }))])

@@ -35,7 +35,7 @@ function pbDraft(p) {
 function pbUsulanModal() {
   const a = curAudit(); if (!a) return;
   const daftar = pbSubPenuh(a.ID), lead = isR('LEAD'), sudahPB = {};
-  S.d.praktik.filter(x => x.AuditID === a.ID).forEach(x => { sudahPB[subOf(x.Kode)] = 1; });
+  S.d.praktik.filter(x => x.AuditID === a.ID && !x.Nonaktif).forEach(x => { sudahPB[subOf(x.Kode)] = 1; });
   const ofiAda = S.d.temuan.filter(t => t.AuditID === a.ID && t.Kategori === 'OFI');
   const kartu = daftar.map((p, i) => '<div class="card flat" style="background:var(--soft);margin-bottom:8px" data-sub="' + esc(p.sub) + '">' +
     '<label class="flex" style="gap:8px;align-items:flex-start"><input type="checkbox" class="pbCk" data-i="' + i + '"' + (sudahPB[p.sub] ? '' : ' checked') + ' style="margin-top:4px"><span><b>' + esc(p.sub) + '</b> ' + esc(p.nama) +
@@ -69,39 +69,54 @@ function pbUsulanModal() {
   };
 }
 
-/* ---------- v3.1.0: usulan praktik baik OTOMATIS di halaman Temuan ----------
-   Sub-elemen bernilai penuh tanpa temuan langsung muncul sebagai kartu usulan (tanpa membuka menu apa pun). Auditor cukup Terima (draf dapat diedit) atau Abaikan.
-   Tidak ada yang disimpan otomatis: draf berasal dari teks rubrik sehingga tetap perlu diperiksa sebelum masuk laporan 5.1.1. */
-const pbSkipKey = aid => (typeof LK === 'function' ? LK('iasmkp_pbskip') : 'iasmkp_pbskip') + ':' + aid;
-function pbSkipGet(aid) { try { return JSON.parse(localStorage.getItem(pbSkipKey(aid)) || '[]'); } catch (e) { return []; } }
-function pbSkipSet(aid, arr) { try { localStorage.setItem(pbSkipKey(aid), JSON.stringify(arr)); } catch (e) { } }
-function pbAutoDaftar(a) {
-  const sudah = {}, skip = pbSkipGet(a.ID);
-  S.d.praktik.filter(x => x.AuditID === a.ID).forEach(x => { sudah[subOf(x.Kode)] = 1; });
-  return pbSubPenuh(a.ID).filter(p => !sudah[p.sub] && skip.indexOf(p.sub) < 0);
+/* ---------- v3.2.0: Kesesuaian OTOMATIS (praktik baik) ----------
+   Setiap sub / sub-sub elemen yang nilainya penuh DAN punya catatan langsung tercatat sebagai Kesesuaian (praktik baik) bernomor KS-nnn.
+   - ID tetap: 'KSA-<audit>-<kode>' (aman bila dua perangkat menyinkron bersamaan); nomor KS dibagikan server dan tidak berubah.
+   - Isi mengikuti catatan penilaian; bila nilai turun / catatan dikosongkan entri dinonaktifkan (nomor tetap dicadangkan), pulih bila memenuhi lagi.
+   - Entri manual (Sumber kosong) tidak pernah diubah / dihapus otomatis. */
+const _ksSent = {};
+function pbAktif(aid) { return (S.d.praktik || []).filter(x => x.AuditID === aid && !x.Nonaktif); }
+function pbAutoSync() {
+  const a = curAudit(); if (!a || !S.d || !S.token || !isR('LEAD', 'AUDITOR', 'ADMIN') || a.Status === 'Disetujui') return 0;
+  const nl = nilaiOf(a.ID), ex = {}, urut = {}; let n = 0;
+  S.d.praktik.filter(x => x.AuditID === a.ID && x.Sumber === 'Otomatis').forEach(x => { ex[x.Kode] = x; });
+  const kirim = (rec, sig) => { if (_ksSent[rec.ID] === sig) return; _ksSent[rec.ID] = sig; save('Praktik_Baik', rec); n++; };
+  unitKr().slice().sort((x, y) => x.Urutan - y.Urutan).forEach(k => {
+    const v = nl[k.Kode]; if (!v) return;                                     // belum ada nilai di perangkat ini: jangan menyimpulkan apa pun
+    const c = String(v.c || '').trim(), penuh = !isNA(a.ID, k.Kode) && Number(k.NilaiMaks) > 0 && v.n !== '' && v.n !== null && v.n !== undefined && Number(v.n) >= Number(k.NilaiMaks), ok = penuh && !!c, e = ex[k.Kode];
+    if (ok) {
+      if (!e) kirim({ ID: 'KSA-' + a.ID + '-' + k.Kode, AuditID: a.ID, Kode: k.Kode, Uraian: c, Sumber: 'Otomatis', Nonaktif: '', Oleh: S.user.email, TS: nowIso() }, 'a|' + c);
+      else if (e.Nonaktif || String(e.Uraian || '') !== c) kirim(Object.assign({}, e, { Uraian: c, Nonaktif: '' }), 'a|' + c);
+    } else if (e && !e.Nonaktif) kirim(Object.assign({}, e, { Nonaktif: '1' }), 'x');
+  });
+  // entri lama (manual / hasil usulan) yang belum bernomor: server memberi nomor KS saat disimpan ulang
+  S.d.praktik.filter(x => x.AuditID === a.ID && !x.Nomor && !x.Nonaktif && _ksSent[x.ID] === undefined).sort((x, y) => (+(x.Kode === undefined) - +(y.Kode === undefined)) || String(x.Kode).localeCompare(String(y.Kode), 'id', { numeric: true })).forEach(x => kirim(Object.assign({}, x), 'n'));
+  if (n) { setTimeout(() => { if (typeof resync === 'function') resync(); }, 3000); }
+  return n;
 }
-let _pbSig = '';
+let _ksTm = 0;
+function pbAutoSyncSoon() { clearTimeout(_ksTm); _ksTm = setTimeout(() => { try { pbAutoSync(); } catch (e) { } }, 1500); }
 function pbAutoPaint(force) {
   const box = document.getElementById('pbAuto'), a = curAudit(); if (!box || !a) return;
-  const ok = isR('LEAD', 'AUDITOR', 'ADMIN') && a.Status !== 'Disetujui';
-  const daftar = ok ? pbAutoDaftar(a) : [], sig = a.ID + '|' + daftar.map(p => p.sub).join(',');
-  if (!force && sig === _pbSig && box.dataset.pb === '1') return; _pbSig = sig; box.dataset.pb = '1';
-  if (!daftar.length) { box.innerHTML = ''; return; }
-  box.innerHTML = '<div class="card mt16" style="margin-top:12px;border-left:4px solid var(--green,#16a34a)"><div class="flex between wrap"><div><div class="sec-t" style="margin:0"><span class="ms sm">auto_awesome</span> Usulan praktik baik otomatis (' + daftar.length + ')</div>' +
-    '<div class="muted sm">Sub-elemen dengan semua sub-sub elemen bernilai maksimum dan tanpa temuan. Periksa draf, tambahkan fakta spesifik, lalu Terima.</div></div>' +
-    '<div class="flex" style="gap:6px"><button class="btn sm ghost" id="pbSemua"><span class="ms sm">done_all</span>Terima semua</button></div></div><div class="mt8" style="margin-top:10px">' +
-    daftar.map((p, i) => '<details class="card flat" style="background:var(--soft);margin-bottom:8px" data-i="' + i + '"><summary class="b" style="cursor:pointer;min-height:36px;display:flex;align-items:center;gap:8px"><span>' + esc(p.sub) + ' ' + esc(p.nama) + '</span><span class="chip ok">Skor penuh</span></summary>' +
-      '<textarea class="textarea pbAT" rows="5" style="margin-top:6px">' + esc(pbDraft(p)) + '</textarea><div class="flex" style="gap:6px;margin-top:6px;justify-content:flex-end"><button class="btn sm ghost pbAbaikan" data-i="' + i + '">Abaikan</button><button class="btn sm primary pbTerima" data-i="' + i + '"><span class="ms sm">check</span>Terima</button></div></details>').join('') + '</div></div>';
-  const simpan = (p, teks) => save('Praktik_Baik', { ID: uid(), AuditID: a.ID, Kode: p.sub, Uraian: teks, Oleh: S.user.email, TS: nowIso() });
-  box.querySelectorAll('.pbTerima').forEach(b => b.onclick = () => {
-    const p = daftar[+b.dataset.i], t = b.closest('details').querySelector('.pbAT').value.trim();
-    if (!t) { toast('Uraian praktik baik masih kosong.', 'err'); return; }
-    simpan(p, t); toast('Praktik baik ' + p.sub + ' disimpan.', 'ok'); touch(); pbAutoPaint(true);
-  });
-  box.querySelectorAll('.pbAbaikan').forEach(b => b.onclick = () => { const p = daftar[+b.dataset.i]; pbSkipSet(a.ID, pbSkipGet(a.ID).concat(p.sub)); pbAutoPaint(true); });
-  const all = box.querySelector('#pbSemua'); if (all) all.onclick = () => {
-    const rows = [...box.querySelectorAll('details')].map(d => ({ p: daftar[+d.dataset.i], t: d.querySelector('.pbAT').value.trim() }));
-    if (rows.some(r => !r.t)) { toast('Ada uraian yang masih kosong.', 'err'); return; }
-    rows.forEach(r => simpan(r.p, r.t)); toast(rows.length + ' praktik baik disimpan.', 'ok'); touch(); pbAutoPaint(true);
+  pbAutoSyncSoon();
+  const L = pbAktif(a.ID).filter(x => x.Sumber === 'Otomatis').length, M = pbAktif(a.ID).length - L;
+  box.innerHTML = !L && !M ? '' : '<div class="card mt16" style="margin-top:12px;border-left:4px solid var(--green,#16a34a)"><div class="flex between wrap" style="gap:10px"><div><div class="sec-t" style="margin:0"><span class="ms sm">verified</span> Kesesuaian (praktik baik) — ' + (L + M) + ' tercatat</div>' +
+    '<div class="muted sm">' + L + ' otomatis dari catatan sub / sub-sub elemen bernilai penuh' + (M ? ' · ' + M + ' ditambahkan manual' : '') + '. Tidak perlu diterima satu per satu; tampil di laporan 5.1.1 dan Lampiran VI (Formulir Kesesuaian).</div></div>' +
+    '<div class="flex" style="gap:6px"><button class="btn sm ghost" type="button" onclick="go(\'laporan\')"><span class="ms sm">open_in_new</span>Lihat di Laporan</button></div></div></div>';
+}
+
+/* Pindahkan temuan tanpa kategori (draf) yang sebenarnya kesesuaian ke daftar Kesesuaian, lalu hapus dari Temuan. */
+function pbPindahModal() {
+  const a = curAudit(); if (!a) return;
+  const L = S.d.temuan.filter(t => t.AuditID === a.ID && !t.Kategori).sort((x, y) => String(x.Nomor).localeCompare(String(y.Nomor), 'id', { numeric: true }));
+  if (!L.length) { toast('Tidak ada temuan tanpa kategori.', 'warn'); return; }
+  const ov = openModal(mHead('Pindahkan ke Kesesuaian', 'verified') + '<div class="m-body"><div class="banner" style="margin-bottom:10px"><span class="ms">info</span><div><b>' + L.length + ' temuan belum berkategori</b><span class="sm">Centang yang BUKAN ketidaksesuaian (isinya fakta kesesuaian). Yang dicentang dipindah ke Kesesuaian bernomor KS dan <b>dihapus dari daftar Temuan</b>. Yang tidak dicentang tetap sebagai temuan menunggu kategori.</span></div></div>' +
+    L.map((t, i) => '<label class="card flat" style="background:var(--soft);margin-bottom:6px;display:flex;gap:10px;align-items:flex-start;cursor:pointer"><input type="checkbox" class="pvCk" data-i="' + i + '" checked style="margin-top:4px"><div><div class="b">' + esc(t.Nomor) + ' · ' + esc(t.Kode) + '</div><div class="sm muted">' + esc(rsPotongSafe(t.Uraian, 220)) + '</div></div></label>').join('') + '</div>' +
+    '<div class="m-foot"><button class="btn ghost" onclick="closeModal()">Batal</button><button class="btn primary" id="pvGo"><span class="ms sm">drive_file_move</span>Pindahkan yang dicentang</button></div>');
+  $('#pvGo', ov).onclick = () => {
+    const pil = $$('.pvCk', ov).filter(c => c.checked).map(c => L[+c.dataset.i]); if (!pil.length) { toast('Tidak ada yang dicentang.', 'warn'); return; }
+    pil.forEach(t => { save('Praktik_Baik', { ID: uid(), AuditID: a.ID, Kode: t.Kode, Uraian: String(t.Uraian || '').trim(), Lokasi: t.Lokasi || '', Sumber: '', Nonaktif: '', Oleh: t.Oleh || S.user.email, TS: nowIso() }); save('Temuan', { ID: t.ID, AuditID: a.ID }, true); });
+    closeModal(); touch(); toast(pil.length + ' temuan dipindahkan ke Kesesuaian.', 'ok', 5000); setTimeout(() => { if (typeof resync === 'function') resync(); }, 2500);
   };
 }
+function rsPotongSafe(t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; }

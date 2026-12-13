@@ -312,7 +312,7 @@ function go(pg) {
 }
 function renderAll() { renderNav(); renderAuditSel(); S.dirty = {}; go(S.page || 'dashboard'); }
 /** Tandai semua halaman kotor, render halaman aktif segera. */
-function touch() { S.dirty = {}; S.dirty[S.page] = true; go(S.page); renderNav(); $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.pg === S.page)); snapSoon(); }
+function touch() { if (typeof pbAutoSyncSoon === 'function') pbAutoSyncSoon(); S.dirty = {}; S.dirty[S.page] = true; go(S.page); renderNav(); $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.pg === S.page)); snapSoon(); }
 const openNav = () => { $('#sidebar').classList.add('open'); $('#scrim').hidden = false; };
 const closeNav = () => { $('#sidebar').classList.remove('open'); $('#scrim').hidden = true; };
 function renderAuditSel() {
@@ -677,6 +677,21 @@ async function downloadFormulir() {
     toast('Formulir Excel diunduh', 'ok');
   } catch (e) { toast('Gagal membuat formulir: ' + e.message, 'err'); }
 }
+/** Lampiran II (rekapitulasi ketidaksesuaian) — .docx dibuat di browser dari temuan Kritikal/Mayor/Minor. */
+async function downloadLampiran2() {
+  const a = curAudit(); if (!a) return;
+  try {
+    if (!window.JSZip) await loadScript('./js/vendor/jszip.min.js');
+    if (!window.Lampiran2) await loadScript('./js/lampiran2.js');
+    const lead = (S.d.penugasan || []).find(p => p.AuditID === a.ID && p.Peran === 'Lead Auditor');
+    const f = window.Lampiran2.susun({ audit: a, temuan: S.d.temuan, params: S.d.params, auditor: (lead && lead.Nama) || (S.user && S.user.nama) || '' });
+    if (!f.baris.length) { toast('Belum ada ketidaksesuaian berkategori Kritikal/Mayor/Minor.', 'warn'); return; }
+    const bin = await window.Lampiran2.build(window.JSZip, f);
+    const u = URL.createObjectURL(new Blob([bin], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })), l = document.createElement('a');
+    l.href = u; l.download = 'Lampiran_II_Rekapitulasi_Ketidaksesuaian_' + a.Tahun + '.docx'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 3000);
+    toast('Lampiran II dibuat: ' + f.baris.length + ' nomor ketidaksesuaian.', 'ok', 5000);
+  } catch (e) { toast('Gagal membuat Lampiran II: ' + (e.message || e), 'err'); }
+}
 /** Lampiran VI (formulir kesesuaian) — .docx dibuat di browser dari sub-sub elemen bernilai penuh. */
 async function downloadLampiran6() {
   const a = curAudit(); if (!a) return;
@@ -684,14 +699,12 @@ async function downloadLampiran6() {
     if (!window.JSZip) await loadScript('./js/vendor/jszip.min.js');
     if (!window.Lampiran6) await loadScript('./js/lampiran6.js');
     const lead = (S.d.penugasan || []).find(p => p.AuditID === a.ID && p.Peran === 'Lead Auditor');
-    const nilai = {}, nn = nilaiOf(a.ID); Object.keys(nn).forEach(k => { nilai[k] = nn[k]; });
-    const hanya = !!($('#lpL6Cat') && $('#lpL6Cat').checked);
-    const f = window.Lampiran6.susun({ audit: a, unit: unitKr(), nilai, elemen: S.d.elemen, praktik: S.d.praktik, params: S.d.params, auditor: (lead && lead.Nama) || (S.user && S.user.nama) || '', fallback: kode => { const k = unitKr().find(x => x.Kode === kode); return k ? pbDraft({ sub: kode, nama: k.Nama, butir: [k] }) : ''; } }, { hanyaCatatan: hanya });
-    if (!f.butir.length) { toast(hanya ? 'Tidak ada sub-sub elemen bernilai penuh yang punya catatan.' : 'Belum ada sub-sub elemen bernilai penuh.', 'warn'); return; }
+    const f = window.Lampiran6.susun({ audit: a, unit: unitKr(), elemen: S.d.elemen, praktik: S.d.praktik, params: S.d.params, auditor: (lead && lead.Nama) || (S.user && S.user.nama) || '' });
+    if (!f.butir.length) { toast('Belum ada kesesuaian: isi catatan pada sub / sub-sub elemen bernilai penuh.', 'warn'); return; }
     const bin = await window.Lampiran6.build(window.JSZip, f);
     const u = URL.createObjectURL(new Blob([bin], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })), l = document.createElement('a');
     l.href = u; l.download = 'Lampiran_VI_Formulir_Kesesuaian_' + a.Tahun + '.docx'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 3000);
-    toast('Lampiran VI dibuat: ' + f.butir.length + ' sub-sub elemen (' + f.ringkas.catatan + ' dari catatan, ' + f.ringkas.praktik + ' dari praktik baik, ' + f.ringkas.rubrik + ' draf rubrik).', 'ok', 6000);
+    toast('Lampiran VI dibuat: ' + f.butir.length + ' kesesuaian.', 'ok', 5000);
   } catch (e) { toast('Gagal membuat Lampiran VI: ' + (e.message || e), 'err'); }
 }
 /** Lampiran VII (formulir ketidaksesuaian) — .docx dibuat di browser dari data temuan + PICA. */
@@ -779,7 +792,7 @@ async function setAuditStatus(id, to, extra) {
     const al = await dialog('Checklist belum lengkap', '<div class="mb8">' + esc(r.message) + '</div><label class="label" for="dgIn">Alasan kirim paksa (wajib)</label><textarea class="textarea" id="dgIn"></textarea>', 'Kirim paksa', 'orange');
     if (al) { p.force = true; p.alasan = al; a.Status = to; touch(); r = await api('setStatus', p); } else { a.Status = old; touch(); return; }
   }
-  if (r.success) toast('Status audit: ' + to, 'ok'); else { a.Status = old; touch(); toast(r.message || 'Gagal mengubah status.', 'err', 5000); }
+  if (r.success) { toast('Status audit: ' + to, 'ok'); if (r.message && r.data && r.data.tanpaKategori) toast(r.message, 'warn', 9000); } else { a.Status = old; touch(); toast(r.message || 'Gagal mengubah status.', 'err', 5000); }
 }
 function auditModal(id) {
   const a = id ? auditById(id) : {}, ov = openModal(mHead(id ? 'Ubah audit' : 'Audit baru', 'event') + '<div class="m-body">' +
@@ -1024,7 +1037,7 @@ function rTemuan() {
   const c = counts(a.ID), all = S.d.temuan.filter(t => t.AuditID === a.ID);
   const stat = (k, ic, cls, sub) => '<div class="card kpi"><div class="k-top"><span class="chip ' + cls + '"><span class="ms sm">' + ic + '</span>' + k + '</span></div><div class="big num">' + (c[k] || 0) + (k === 'OFI' ? '' : '<small>sub-elemen</small>') + '</div><div class="sub"><span>' + sub + '</span></div></div>';
   h += '<div class="grid g4">' + stat('Kritikal', 'emergency_home', 'crit', 'Potensi fatality') + stat('Mayor', 'warning', 'maj', 'Skor &lt; ' + (P('AMBANG_MAYOR_SKOR') || 50) + '% / &gt; ' + (P('AMBANG_MAYOR_LOKASI') || 30) + '% lokasi') + stat('Minor', 'error_outline', 'min', 'Tidak sesuai peraturan/standar') + stat('OFI', 'tips_and_updates', 'info', 'Peluang perbaikan (opsional)') + '</div>';
-  if (c.draft && canTemuan()) h += '<div class="banner mt16" style="margin-top:12px"><span class="ms">pending_actions</span><div><b>' + c.draft + ' temuan menunggu penetapan kategori</b><span class="sm">' + (isR('LEAD') ? 'Buka temuan untuk menetapkan Kritikal/Mayor/Minor.' : 'Lead Auditor akan menetapkan kategori final.') + '</span></div></div>';
+  if (c.draft && canTemuan()) h += '<div class="banner mt16" style="margin-top:12px"><span class="ms">pending_actions</span><div><b>' + c.draft + ' temuan menunggu penetapan kategori</b><span class="sm">' + (isR('LEAD') ? 'Buka temuan untuk menetapkan Kritikal/Mayor/Minor. Bila isinya fakta kesesuaian, pindahkan ke Kesesuaian.' : 'Lead Auditor akan menetapkan kategori final.') + '</span></div>' + (isR('LEAD', 'ADMIN') && a.Status !== 'Disetujui' ? '<button class="btn sm" type="button" onclick="pbPindahModal()"><span class="ms sm">drive_file_move</span>Pindahkan ke Kesesuaian</button>' : '') + '</div>';
   const tgKosong = S.d.temuan.filter(t => t.AuditID === a.ID && t.Kategori && t.Kategori !== 'OFI' && t.Status !== 'Closed' && !t.Tenggat && (isR('LEAD', 'ADMIN') || (isR('AUDITOR') && t.Oleh === S.user.email)));
   if (tgKosong.length && isR('LEAD', 'AUDITOR', 'ADMIN')) h += '<div class="banner mt16" style="margin-top:12px;flex-wrap:wrap"><span class="ms">event</span><div style="flex:1;min-width:220px"><b>' + tgKosong.length + ' temuan belum punya tenggat perbaikan</b><span class="sm">Tenggat wajib sebelum audit dikunci (Review). Kamu bisa menetapkan satu tanggal sekaligus untuk semua yang kosong, lalu mengubah per temuan bila perlu.</span></div><div class="flex" style="gap:8px"><input class="input" type="date" id="tgMassal" style="width:auto"><button class="btn primary sm" type="button" onclick="tenggatMassal()">Terapkan ke ' + tgKosong.length + ' temuan</button></div></div>';
   const f = S.filters.t, locs = lokasiOptions(a.ID), deps = deptFilterOpts(a.ID);
@@ -1285,7 +1298,7 @@ function rLaporan() {
   if (!a) { el.innerHTML = h + emptyBox('description', 'Belum ada audit', 'Pilih audit terlebih dahulu.'); return; }
   const sk = hitungSkor(a.ID), tm = S.d.temuan.filter(t => t.AuditID === a.ID), draft = tm.filter(t => !t.Kategori).length;
   const open = tm.filter(t => t.Kategori && t.Kategori !== 'OFI' && t.Status !== 'Closed').length;
-  const pr = S.d.praktik.filter(x => x.AuditID === a.ID), buka = pertOf(a.ID, 'Pembukaan'), tutup = pertOf(a.ID, 'Penutupan');
+  const pr = S.d.praktik.filter(x => x.AuditID === a.ID && !x.Nonaktif).sort((x, y) => String(x.Kode).localeCompare(String(y.Kode), 'id', { numeric: true })), buka = pertOf(a.ID, 'Pembukaan'), tutup = pertOf(a.ID, 'Penutupan');
   const hd = j => S.d.kehadiran.filter(x => x.AuditID === a.ID && x.Jenis === j).length, rs = S.d.respon.filter(x => x.AuditID === a.ID);
   const ck = (ok, t, s, warn) => '<div class="flex" style="gap:10px;padding:8px 0;align-items:flex-start"><span class="ms" style="color:var(--' + (ok ? 'ok' : warn ? 'maj' : 'muted') + ')">' + (ok ? 'check_circle' : warn ? 'error' : 'radio_button_unchecked') + '</span><div><div class="b">' + t + '</div><div class="muted sm">' + s + '</div></div></div>';
   const inReview = a.Status === 'Review' || a.Status === 'Disetujui';
@@ -1325,22 +1338,25 @@ function rLaporan() {
   /* editor isi laporan */
   const ro = roLap(a) && !isR('AUDITOR', 'AUDITEE'), edP = isR('LEAD', 'AUDITOR', 'ADMIN') && a.Status !== 'Disetujui', edL = !roLap(a);
   const pm = j => { const p = pertOf(a.ID, j); return '<div class="card flat" style="background:var(--soft)"><div class="flex between"><b>Pertemuan ' + j.toLowerCase() + '</b>' + (edL ? '<button class="btn sm ghost" data-j="' + j + '" onclick="pertModal(this.dataset.j)"><span class="ms sm">edit</span>Ubah</button>' : '') + '</div><div class="muted sm mt8" style="margin-top:6px">' + (p && p.Tanggal ? fmtD(p.Tanggal) + ' · ' + esc(p.Tempat || '-') : 'Belum diisi') + '</div><div class="muted sm">Peserta tercatat: ' + hd(j) + '</div>' + (edL ? '<button class="btn sm ghost mt8" style="margin-top:6px" data-j="' + j + '" onclick="hadirModal(this.dataset.j)"><span class="ms sm">group_add</span>Daftar hadir</button>' : '') + '</div>'; };
-  h += '<div class="grid g2 mt16" style="margin-top:12px"><div class="card"><div class="flex between"><div class="sec-t" style="margin:0">Praktik baik (5.1.1)</div>' + (edP ? '<div class="flex" style="gap:6px"><button class="btn sm ghost" onclick="pbUsulanModal()" title="Usulan dari sub-elemen bernilai penuh"><span class="ms sm">auto_awesome</span>Usulan otomatis</button><button class="btn sm primary" onclick="praktikModal()"><span class="ms sm">add</span>Tambah</button></div>' : '') + '</div><div class="rowlist mt8" style="margin-top:8px">' +
-    (pr.length ? pr.map(x => '<div class="card flat" style="background:var(--soft)"><div class="flex between"><span class="chip info">Sub-elemen ' + esc(x.Kode) + '</span>' + (edP ? '<button class="iconbtn" data-id="' + esc(x.ID) + '" onclick="delRow(\'Praktik_Baik\',this.dataset.id)" aria-label="Hapus"><span class="ms sm">delete</span></button>' : '') + '</div><div class="sm mt8" style="margin-top:6px">' + esc(x.Uraian) + '</div></div>').join('') : '<div class="muted sm">Belum ada praktik baik.</div>') + '</div></div>' +
+  h += '<div class="grid g2 mt16" style="margin-top:12px"><div class="card"><div class="flex between"><div class="sec-t" style="margin:0">Praktik baik (5.1.1)</div>' + (edP ? '<div class="flex" style="gap:6px"><button class="btn sm ghost" onclick="pbUsulanModal()" title="Usulan dari sub-elemen bernilai penuh"><span class="ms sm">auto_awesome</span>Usulan OFI</button><button class="btn sm primary" onclick="praktikModal()"><span class="ms sm">add</span>Tambah</button></div>' : '') + '</div><div class="rowlist mt8" style="margin-top:8px">' +
+    (pr.length ? pr.map(x => '<div class="card flat" style="background:var(--soft)"><div class="flex between"><span><span class="chip ok">' + esc(x.Nomor || 'KS-…') + '</span> <span class="chip info">' + esc(x.Kode) + '</span>' + (x.Sumber === 'Otomatis' ? ' <span class="muted sm">otomatis</span>' : '') + '</span>' + (edP && x.Sumber !== 'Otomatis' ? '<button class="iconbtn" data-id="' + esc(x.ID) + '" onclick="delRow(\'Praktik_Baik\',this.dataset.id)" aria-label="Hapus"><span class="ms sm">delete</span></button>' : '') + '</div><div class="sm mt8" style="margin-top:6px">' + esc(x.Uraian) + '</div></div>').join('') : '<div class="muted sm">Belum ada kesesuaian. Muncul otomatis dari catatan sub / sub-sub elemen bernilai penuh.</div>') + '</div></div>' +
     '<div class="card"><div class="sec-t">Pertemuan & daftar hadir (Lampiran III–IV)</div><div class="rowlist">' + pm('Pembukaan') + pm('Penutupan') + '</div></div></div>' +
     '<div class="card mt16" style="margin-top:12px"><div class="flex between"><div class="sec-t" style="margin:0">Respon perusahaan terhadap pelaksanaan audit (Lampiran VI)</div>' + (isR('LEAD', 'ADMIN', 'AUDITEE') && a.Status !== 'Disetujui' ? '<button class="btn sm primary" onclick="responModal()"><span class="ms sm">add</span>Tambah</button>' : '') + '</div><div class="rowlist mt8" style="margin-top:8px">' +
     (rs.length ? rs.map(x => '<div class="card flat" style="background:var(--soft)"><div class="sm">' + esc(x.Uraian) + '</div><div class="muted sm mt8" style="margin-top:4px">' + esc(x.Oleh) + ' · ' + fmtD(x.TS) + '</div></div>').join('') : '<div class="muted sm">Belum ada respon.</div>') + '</div></div>';
   if (!isR('AUDITEE')) {
-    const nm6 = nmap(a.ID), nL6 = unitKr().filter(k => !isNA(a.ID, k.Kode) && Number(k.NilaiMaks) > 0 && nm6[k.Kode] !== undefined && Number(nm6[k.Kode]) >= Number(k.NilaiMaks)).length;
+    const nL6 = pbAktif(a.ID).length;
     const nL7 = (S.d.temuan || []).filter(t => t.AuditID === a.ID && KAT[t.Kategori] && t.Kategori !== 'OFI').length;
-    h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran VI — Formulir kesesuaian</div><div class="sm muted">Satu blok per sub-sub elemen yang bernilai penuh; isi Keterangan diambil dari catatan sub-sub elemen itu (bila kosong: praktik baik tersimpan, lalu draf dari rubrik nilai tertinggi). Periksa dan sesuaikan narasinya di Word sebelum ditandatangani.</div>' +
-      '<label class="flex mt8" style="margin-top:10px;gap:8px;align-items:center"><input type="checkbox" id="lpL6Cat"><span class="sm">Hanya yang sudah ada catatan / praktik baik (lewati yang masih draf rubrik)</span></label>' +
-      '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL6"><span class="ms">fact_check</span>Unduh Lampiran VI (.docx) · ' + nL6 + ' sub-sub elemen</button></div></div>';
+    const cN = counts(a.ID), nL2 = cN.Kritikal + cN.Mayor + cN.Minor;
+    h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran II — Rekapitulasi ketidaksesuaian</div><div class="sm muted">Satu baris per nomor NC (Kritikal, Mayor, Minor), lengkap dengan deskripsi, kategori, batas waktu perbaikan, dan jumlah temuan per kategori. Dibuat di perangkat ini sebagai berkas .docx; tanda tangan diisi manual setelah dicetak.</div>' +
+      '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL2"' + (nL2 ? '' : ' disabled') + '><span class="ms">table_chart</span>Unduh Lampiran II (.docx)' + (nL2 ? ' · ' + nL2 + ' nomor NC' : '') + '</button></div></div>';
+    h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran VI — Formulir kesesuaian</div><div class="sm muted">Satu blok per kesesuaian (KS-nnn): sub / sub-sub elemen bernilai penuh yang punya catatan, ditambah yang diketik manual. Isinya sama dengan bagian 5.1.1 laporan. Periksa narasinya di Word sebelum ditandatangani.</div>' +
+            '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL6"><span class="ms">fact_check</span>Unduh Lampiran VI (.docx) · ' + nL6 + ' kesesuaian</button></div></div>';
     h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran VII — Formulir ketidaksesuaian</div><div class="sm muted">Satu formulir per temuan Kritikal/Mayor/Minor (2 halaman), nomor NC dipakai bersama per sub-elemen. Dibuat di perangkat ini sebagai berkas .docx terpisah dari laporan utama; tanda tangan diisi manual setelah dicetak.</div>' +
       '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL7"' + (nL7 ? '' : ' disabled') + '><span class="ms">description</span>Unduh Lampiran VII (.docx)' + (nL7 ? ' · ' + nL7 + ' temuan' : '') + '</button></div></div>';
   }
   el.innerHTML = h;
   const run = async (btn, fn) => { const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin" style="width:16px;height:16px;border-width:2px"></span>Memproses…'; await fn(); btn.innerHTML = old; btn.disabled = false; };
+  if ($('#lpL2')) $('#lpL2').onclick = function () { run(this, downloadLampiran2); };
   if ($('#lpL6')) $('#lpL6').onclick = function () { run(this, downloadLampiran6); };
   if ($('#lpL7')) $('#lpL7').onclick = function () { run(this, downloadLampiran7); };
   const upd = d => { Object.assign(a, d); S.dirty = {}; S.dirty.laporan = true; go('laporan'); snapSoon(); };

@@ -1,7 +1,7 @@
 /* Service Worker E-IASMKP. Aturan: permintaan ke Apps Script TIDAK PERNAH di-cache. */
 importScripts('./js/version.js'); // APP_VERSION satu sumber dengan label di aplikasi
 const VER = 'iasmkp-v' + APP_VERSION;
-const OPSI = ['./js/lampiran7.js', './js/lampiran6.js', './js/formulir.js', './js/vendor/jszip.min.js', './tpl/Formulir_Kriteria_SMKP.xlsx']; // untuk unduh formulir offline; kegagalan tidak membatalkan instalasi
+const OPSI = ['./js/lampiran7.js', './js/lampiran2.js', './js/lampiran6.js', './js/formulir.js', './js/vendor/jszip.min.js', './tpl/Formulir_Kriteria_SMKP.xlsx']; // untuk unduh formulir offline; kegagalan tidak membatalkan instalasi
 const SHELL = ['./', './index.html', './css/style.css', './js/version.js', './js/config.js', './js/nc.js', './js/app.js', './js/catatan.js', './js/praktik.js', './js/ringkasan.js', './js/hakcipta.js', './js/vendor/pptxgen.bundle.js', './logo.png', './manifest.json', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {
