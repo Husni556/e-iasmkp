@@ -60,7 +60,7 @@ const TOK = {
   del() { try { localStorage.removeItem('iasmkp_tok'); } catch (e) { } }
 };
 const API_TIMEOUT = 45000;
-const READS = /^(bootstrap|ver|filePreview|deScan)$/;
+const READS = /^(bootstrap|ver|filePreview|deScan|absenDaftar)$/;
 const _inflight = {}; let _epoch = 0;
 async function apiRaw(action, payload) {
   if (!GAS_OK()) return { success: false, net: true, message: 'GAS_URL belum diisi di js/config.js.' };
@@ -1413,11 +1413,59 @@ function pertModal(j) {
 }
 function hadirModal(j) {
   const a = curAudit(), list = () => S.d.kehadiran.filter(x => x.AuditID === a.ID && x.Jenis === j);
-  const draw = () => { $('#hdL').innerHTML = list().length ? list().map(x => '<div class="flex between" style="padding:6px 0"><span class="sm"><b>' + esc(x.Nama) + '</b> · ' + esc(x.Jabatan || '-') + ' · ' + esc(x.Perusahaan || '-') + '</span><button class="iconbtn" data-id="' + esc(x.ID) + '" aria-label="Hapus"><span class="ms sm">close</span></button></div>').join('') : '<div class="muted sm">Belum ada peserta.</div>';
-    $$('#hdL button').forEach(b => b.onclick = () => { save('Kehadiran', { ID: b.dataset.id, AuditID: a.ID }, true); draw(); S.dirty.laporan = true; }); };
-  const ov = openModal(mHead('Daftar hadir pertemuan ' + j.toLowerCase(), 'groups') + '<div class="m-body"><div id="hdL"></div><div class="grid g2"><div class="field"><label class="label">Nama</label><input class="input" id="hdN"></div><div class="field"><label class="label">Jabatan</label><input class="input" id="hdJ"></div></div><div class="field"><label class="label">Perusahaan</label><input class="input" id="hdP" value="' + esc(P('NAMA_PERUSAHAAN')) + '"></div><button class="btn primary sm" id="hdAdd"><span class="ms sm">add</span>Tambah peserta</button></div><div class="m-foot"><button class="btn ghost" onclick="closeModal();touch()">Selesai</button></div>', { wide: true });
-  $('#hdAdd', ov).onclick = () => { const n = $('#hdN').value.trim(); if (!n) { toast('Nama wajib diisi.', 'err'); return; } save('Kehadiran', { ID: uid(), AuditID: a.ID, Jenis: j, Nama: n, Jabatan: $('#hdJ').value.trim(), Perusahaan: $('#hdP').value.trim() }); $('#hdN').value = ''; $('#hdJ').value = ''; draw(); S.dirty.laporan = true; $('#hdN').focus(); };
-  draw();
+  const nn = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  let qrKode = '';
+  const sudah = () => { const m = {}; list().forEach(x => { m[nn(x.Nama)] = 1; }); return m; };
+  const kandidat = () => {
+    const seen = {}, tim = [], lain = [], per = P('NAMA_PERUSAHAAN') || '', site = P('NAMA_SITE') || per;
+    const tambah = (arr, nama, jab, pr) => { const k = nn(nama); if (!k || seen[k]) return; seen[k] = 1; arr.push({ nama: String(nama).trim(), jab: jab || '', per: pr || '' }); };
+    (S.d.penugasan || []).filter(p => p.AuditID === a.ID).forEach(p => tambah(tim, p.Nama, p.Peran || 'Auditor', per));
+    if (P('PJO_NAMA')) tambah(lain, P('PJO_NAMA'), 'PJO', per);
+    (S.d.users || []).filter(u => u.Aktif && Number(u.Aktif) !== 0 && (u.Role === 'AUDITEE' || u.Role === 'PJO')).forEach(u => tambah(lain, u.Nama, ROLE_LABEL[u.Role] || u.Role, site));
+    return { tim, lain };
+  };
+  const drawCk = () => {
+    const k = kandidat(), ada = sudah(), baris = (g, t) => g.length ? '<div class="muted sm" style="margin:8px 0 2px"><b>' + t + '</b></div>' + g.map((x, i) => '<label class="flex" style="gap:8px;padding:5px 0;align-items:center"><input type="checkbox" class="hdCk" data-n="' + esc(x.nama) + '" data-j="' + esc(x.jab) + '" data-p="' + esc(x.per) + '"' + (ada[nn(x.nama)] ? ' checked disabled' : '') + '><span class="sm"><b>' + esc(x.nama) + '</b> · ' + esc(x.jab || '-') + (ada[nn(x.nama)] ? ' <span class="chip ok">hadir</span>' : '') + '</span></label>').join('') : '';
+    const h = baris(k.tim, 'Tim auditor') + baris(k.lain, 'Manajemen / auditee (akun)');
+    $('#hdCk').innerHTML = h || '<div class="muted sm">Belum ada tim atau akun yang bisa dicentang.</div>';
+  };
+  const draw = () => {
+    $('#hdN2').textContent = list().length;
+    $('#hdL').innerHTML = list().length ? list().map(x => '<div class="flex between" style="padding:6px 0"><span class="sm"><b>' + esc(x.Nama) + '</b> · ' + esc(x.Jabatan || '-') + ' · ' + esc(x.Perusahaan || '-') + '</span><button class="iconbtn" data-id="' + esc(x.ID) + '" aria-label="Hapus"><span class="ms sm">close</span></button></div>').join('') : '<div class="muted sm">Belum ada peserta.</div>';
+    $$('#hdL button').forEach(b => b.onclick = () => { save('Kehadiran', { ID: b.dataset.id, AuditID: a.ID }, true); draw(); drawCk(); S.dirty.laporan = true; });
+    drawCk();
+  };
+  const drawQr = async () => {
+    const box = $('#hdQr'); if (!box) return;
+    if (!qrKode) { box.innerHTML = '<div class="sm muted">Peserta tanpa akun cukup memindai QR lalu mengisi nama, jabatan, dan perusahaan di HP masing-masing. Daftar di bawah terisi otomatis.</div><button class="btn primary sm mt8" style="margin-top:8px" id="hdQrOn"><span class="ms sm">qr_code_2</span>Buka absen (QR)</button>'; $('#hdQrOn').onclick = bukaQr; return; }
+    const url = new URL('absen.html?k=' + qrKode, location.href).href;
+    try { if (!window.qrcode) await loadScript('./js/vendor/qrcode.js'); } catch (e) { toast('QR tidak bisa dimuat. Bagikan tautannya saja.', 'warn'); }
+    let svg = ''; try { const q = window.qrcode(0, 'M'); q.addData(url); q.make(); svg = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); } catch (e) { /* tanpa QR */ }
+    box.innerHTML = '<div class="flex between" style="align-items:center"><b class="sm">Absen dibuka · kode ' + esc(qrKode) + '</b><span class="chip ok">aktif</span></div>' + (svg ? '<div id="hdQrImg" style="width:min(240px,70vw);margin:10px auto;background:#fff;padding:6px;border-radius:8px">' + svg + '</div>' : '') +
+      '<div class="sm muted" style="word-break:break-all;text-align:center">' + esc(url) + '</div><div class="flex wrap" style="gap:6px;margin-top:8px;justify-content:center"><button class="btn sm ghost" id="hdCp"><span class="ms sm">content_copy</span>Salin tautan</button>' + (navigator.share ? '<button class="btn sm ghost" id="hdSh"><span class="ms sm">share</span>Bagikan</button>' : '') + '<button class="btn sm ghost" id="hdOff"><span class="ms sm">lock</span>Tutup absen</button></div><div class="muted sm" style="margin-top:6px;text-align:center">Berlaku 6 jam atau sampai ditutup. Peserta yang namanya sama tidak tercatat dua kali.</div>';
+    $('#hdCp').onclick = () => { (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast('Tautan disalin.', 'ok'), () => toast('Salin manual dari teks tautan.', 'warn')); };
+    if ($('#hdSh')) $('#hdSh').onclick = () => navigator.share({ title: 'Daftar hadir pertemuan ' + j.toLowerCase(), url }).catch(() => 0);
+    $('#hdOff').onclick = async () => { const r = await api('absenTutup', { auditId: a.ID, jenis: j }); if (r.success) { qrKode = ''; drawQr(); toast('Absen ditutup.', 'ok'); } else toast(r.message, 'err'); };
+  };
+  const bukaQr = async () => { const b = $('#hdQrOn'); if (b) b.disabled = true; const r = await api('absenBuka', { auditId: a.ID, jenis: j }); if (r.success) { qrKode = r.data.kode; drawQr(); } else { toast(r.message || 'Tidak bisa membuka absen (perlu koneksi internet).', 'err', 6000); if (b) b.disabled = false; } };
+  const ov = openModal(mHead('Daftar hadir pertemuan ' + j.toLowerCase(), 'groups') + '<div class="m-body">' +
+    '<div class="card flat" style="background:var(--soft)"><div class="sec-t">Absen mandiri lewat QR</div><div id="hdQr"></div></div>' +
+    '<div class="card flat mt8" style="background:var(--soft);margin-top:10px"><div class="sec-t">Centang cepat</div><div id="hdCk"></div><div class="flex wrap" style="gap:6px;margin-top:8px"><button class="btn sm primary" id="hdCkGo"><span class="ms sm">done_all</span>Catat yang dicentang</button><button class="btn sm ghost" id="hdCkAll">Pilih semua</button></div></div>' +
+    '<div class="sec-t" style="margin-top:12px">Sudah hadir (<span id="hdN2">0</span>)</div><div id="hdL"></div>' +
+    '<details style="margin-top:10px"><summary class="sm" style="cursor:pointer"><b>Tambah manual</b></summary><div class="grid g2" style="margin-top:8px"><div class="field"><label class="label">Nama</label><input class="input" id="hdN"></div><div class="field"><label class="label">Jabatan</label><input class="input" id="hdJ"></div></div><div class="field"><label class="label">Perusahaan</label><input class="input" id="hdP" value="' + esc(P('NAMA_PERUSAHAAN')) + '"></div><button class="btn primary sm" id="hdAdd"><span class="ms sm">add</span>Tambah peserta</button></details></div>' +
+    '<div class="m-foot"><button class="btn ghost" onclick="closeModal();touch()">Selesai</button></div>', { wide: true });
+  $('#hdAdd', ov).onclick = () => { const n = $('#hdN').value.trim(); if (!n) { toast('Nama wajib diisi.', 'err'); return; } if (sudah()[nn(n)]) { toast('Nama itu sudah tercatat.', 'warn'); return; } save('Kehadiran', { ID: uid(), AuditID: a.ID, Jenis: j, Nama: n, Jabatan: $('#hdJ').value.trim(), Perusahaan: $('#hdP').value.trim() }); $('#hdN').value = ''; $('#hdJ').value = ''; draw(); S.dirty.laporan = true; $('#hdN').focus(); };
+  $('#hdCkGo', ov).onclick = () => { const pilih = $$('.hdCk:checked:not(:disabled)', ov); if (!pilih.length) { toast('Centang dulu siapa yang hadir.', 'warn'); return; } pilih.forEach(c => save('Kehadiran', { ID: uid(), AuditID: a.ID, Jenis: j, Nama: c.dataset.n, Jabatan: c.dataset.j, Perusahaan: c.dataset.p })); draw(); S.dirty.laporan = true; toast(pilih.length + ' peserta dicatat.', 'ok'); };
+  $('#hdCkAll', ov).onclick = () => $$('.hdCk:not(:disabled)', ov).forEach(c => { c.checked = true; });
+  draw(); drawQr();
+  (async () => { try { const r = await api('absenDaftar', { auditId: a.ID, jenis: j }); if (r.success && r.data.buka) { qrKode = r.data.kode; drawQr(); } } catch (e) { /* offline: tombol buka tetap ada */ } })();
+  const tm = setInterval(async () => {
+    if (!document.body.contains(ov)) { clearInterval(tm); return; }
+    if (!qrKode) return;
+    try { const r = await api('absenDaftar', { auditId: a.ID, jenis: j }); if (!r.success) return; const ids = {}; S.d.kehadiran.forEach(x => { ids[x.ID] = 1; }); let baru = 0;
+      r.data.rows.forEach(x => { if (!ids[x.ID]) { S.d.kehadiran.push(x); baru++; } }); if (baru) { draw(); S.dirty.laporan = true; toast(baru + ' peserta baru absen.', 'ok', 2500); }
+      if (!r.data.buka) { qrKode = ''; drawQr(); } } catch (e) { /* abaikan */ }
+  }, 6000);
 }
 
 /* ============================== MASTER DATA ============================== */

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="author" content="Husni Syahuri">
+<meta name="copyright" content="E-IASMKP © 2026 Husni Syahuri. Dilarang menyalin atau menyebarluaskan tanpa izin pembuat.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B3A8C">
+<meta name="robots" content="noindex">
+<title>Daftar Hadir — E-IASMKP</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f1f3f9;color:#1b2333}
+.w{max-width:460px;margin:0 auto;padding:18px 16px 40px}
+.h{background:#0B3A8C;color:#fff;border-radius:16px;padding:16px 18px;margin-bottom:14px}
+.h small{opacity:.8;display:block;font-size:12px;letter-spacing:.04em;text-transform:uppercase}
+.h b{font-size:19px;display:block;margin-top:2px}.h span{font-size:14px;opacity:.92}
+.c{background:#fff;border-radius:16px;padding:18px;box-shadow:0 1px 3px rgba(20,30,60,.08)}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}label:first-child{margin-top:0}
+input{width:100%;padding:13px 12px;font:inherit;border:1.5px solid #c9d0e0;border-radius:10px;background:#fff}
+input:focus{outline:none;border-color:#0B3A8C;box-shadow:0 0 0 3px rgba(11,58,140,.15)}
+button{width:100%;margin-top:16px;padding:14px;font:inherit;font-weight:700;color:#fff;background:#0B3A8C;border:0;border-radius:10px}
+button:disabled{opacity:.6}.m{margin-top:12px;padding:12px;border-radius:10px;font-size:14px}
+.ok{background:#e6f6ec;color:#14623a}.er{background:#fdecec;color:#9a1c1c}.hp{position:absolute;left:-9999px;height:0;overflow:hidden}
+.ft{text-align:center;font-size:12px;color:#6b7589;margin-top:16px}
+</style>
+</head>
+<body>
+<div class="w">
+  <div class="h"><small id="jn">Daftar hadir</small><b id="pn">Memuat…</b><span id="an"></span></div>
+  <div class="c" id="box">
+    <form id="f" autocomplete="on" novalidate>
+      <label for="nama">Nama lengkap</label><input id="nama" name="name" maxlength="80" autocomplete="name" required>
+      <label for="jab">Jabatan</label><input id="jab" name="organization-title" maxlength="80" autocomplete="organization-title">
+      <label for="per">Perusahaan / instansi</label><input id="per" name="organization" maxlength="80" autocomplete="organization">
+      <div class="hp" aria-hidden="true"><label for="web">Jangan diisi</label><input id="web" name="web" tabindex="-1" autocomplete="off"></div>
+      <button id="go" type="submit">Saya hadir</button>
+    </form>
+    <div class="m" id="msg" hidden></div>
+  </div>
+  <div class="ft">E-IASMKP · isi satu kali per orang</div>
+</div>
+<script src="./js/config.js"></script>
+<script src="./js/absen.js"></script>
+</body>
+</html>
