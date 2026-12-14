@@ -80,7 +80,7 @@ function pbAutoSync() {
   const a = curAudit(); if (!a || !S.d || !S.token || !isR('LEAD', 'AUDITOR', 'ADMIN') || a.Status === 'Disetujui') return 0;
   const nl = nilaiOf(a.ID), ex = {}, urut = {}; let n = 0;
   S.d.praktik.filter(x => x.AuditID === a.ID && x.Sumber === 'Otomatis').forEach(x => { ex[x.Kode] = x; });
-  const kirim = (rec, sig) => { if (_ksSent[rec.ID] === sig) return; _ksSent[rec.ID] = sig; save('Praktik_Baik', rec); n++; };
+  const kirim = (rec, sig) => { const z = _ksSent[rec.ID]; if (z && z.sig === sig && Date.now() - z.t < 20000) return; _ksSent[rec.ID] = { sig: sig, t: Date.now() }; save('Praktik_Baik', rec); n++; };
   unitKr().slice().sort((x, y) => x.Urutan - y.Urutan).forEach(k => {
     const v = nl[k.Kode]; if (!v) return;                                     // belum ada nilai di perangkat ini: jangan menyimpulkan apa pun
     const c = String(v.c || '').trim(), penuh = !isNA(a.ID, k.Kode) && Number(k.NilaiMaks) > 0 && v.n !== '' && v.n !== null && v.n !== undefined && Number(v.n) >= Number(k.NilaiMaks), ok = penuh && !!c && !ksBelumDiedit(c), e = ex[k.Kode];
@@ -160,7 +160,7 @@ function ksHitung(el) {
 }
 function ksBoxHtml(k, v, can) {
   const s = ksStatus(k, v); if (!s) return '';
-  if (s === 'ok') { const e = (S.d.praktik || []).find(x => x.AuditID === curAudit().ID && x.Kode === k.Kode && !x.Nonaktif); return '<div class="muted sm" style="margin-top:8px"><span class="ms sm">check_circle</span> Catatan kesesuaian tercatat' + (e && e.Nomor ? ' sebagai <b>' + esc(e.Nomor) + '</b>' : '') + ' (Praktik baik 5.1.1 dan Lampiran VI).</div>'; }
+  if (s === 'ok') { const e = (S.d.praktik || []).find(x => x.AuditID === curAudit().ID && x.Kode === k.Kode && !x.Nonaktif && x.Nomor); return '<div class="muted sm" style="margin-top:8px"><span class="ms sm">' + (e ? 'check_circle' : 'sync') + '</span> ' + (e ? 'Catatan kesesuaian tercatat sebagai <b>' + esc(e.Nomor) + '</b> (Praktik baik 5.1.1 dan Lampiran VI).' : 'Catatan ada; KS sedang disinkronkan ke Praktik baik (beberapa detik).') + '</div>'; }
   const btn = can ? ' <button class="btn sm ' + (s === 'kosong' ? 'primary' : 'warn') + '" data-k="' + esc(k.Kode) + '" onclick="ksModal(this.dataset.k)"><span class="ms sm">' + (s === 'kosong' ? 'fact_check' : 'edit_note') + '</span>' + (s === 'kosong' ? 'Catatan kesesuaian' : 'Lengkapi catatan') + '</button>' : '';
   return s === 'kosong'
     ? '<div class="banner ok" style="margin-top:10px"><span class="ms">task_alt</span><div><b class="sm">Nilai penuh · belum ada catatan kesesuaian</b><span class="sm muted" style="display:block">Tuliskan catatan kesesuaian agar butir ini masuk Praktik baik (5.1.1) dan Lampiran VI. Usulan kalimat disusun dari rubrik.</span>' + btn + '</div></div>'

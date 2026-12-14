@@ -309,6 +309,7 @@ function go(pg) {
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.pg === pg));
   if (S.dirty[pg] !== false) { try { REND[pg](); } catch (e) { console.error(e); toast('Gagal menampilkan halaman: ' + e.message, 'err'); } S.dirty[pg] = false; }
   closeNav(); window.scrollTo(0, 0); ss.set('iasmkp_pg', pg);
+  if (typeof pbAutoSyncSoon === 'function') pbAutoSyncSoon();   // v2.9.11: KS otomatis disinkronkan di halaman mana pun, bukan hanya Temuan
 }
 function renderAll() { renderNav(); renderAuditSel(); S.dirty = {}; go(S.page || 'dashboard'); }
 /** Tandai semua halaman kotor, render halaman aktif segera. */
@@ -962,6 +963,7 @@ function pickSub(k) { S.sub = k || ''; paintCl(); const e = document.getElementB
 function pickEl(k) { S.el = k; S.sub = ''; $$('.elpill').forEach(b => b.classList.toggle('on', b.dataset.e === k)); paintCl(); window.scrollTo({ top: 0 }); }
 function toggleEmpty() { S.onlyEmpty = !S.onlyEmpty; paintCl(); }
 function afterScore(kode) {
+  if (typeof pbAutoSyncSoon === 'function') pbAutoSyncSoon();
   S.dirty = { checklist: false };           // halaman lain dihitung ulang saat dibuka
   const k = krMap()[kode], row = document.getElementById('row-' + kode); if (row) row.outerHTML = rowHtml(k, !!k.Induk);
   const s = krMap()[subOf(kode)], sh = document.getElementById('sh-' + subOf(kode)); if (sh && s) { sh.innerHTML = subHead(s) + '<span class="ms">expand_more</span>'; sh.parentElement.classList.toggle('low', /Mayor/.test(sh.innerHTML)); }
@@ -993,6 +995,7 @@ function toggleRow(k) { S.openRows[k] = !S.openRows[k]; const kk = krMap()[k]; d
 function saveNote(ta) {
   const kode = ta.dataset.k, a = curAudit(), cur = nilaiOf(a.ID)[kode] || {};
   save('Penilaian', { ID: a.ID + '|' + kode, AuditID: a.ID, Kode: kode, Nilai: cur.n === undefined ? '' : cur.n, Catatan: ta.value, Selesai: cur.s || 0, NA: cur.a ? 1 : 0, AlasanNA: cur.al || '' }); S.dirty = { checklist: false };
+  if (typeof pbAutoSyncSoon === 'function') pbAutoSyncSoon();
 }
 function markDone(cb) {
   const kode = cb.dataset.k, a = curAudit(), cur = nilaiOf(a.ID)[kode] || {};
