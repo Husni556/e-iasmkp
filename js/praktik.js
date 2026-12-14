@@ -83,7 +83,7 @@ function pbAutoSync() {
   const kirim = (rec, sig) => { if (_ksSent[rec.ID] === sig) return; _ksSent[rec.ID] = sig; save('Praktik_Baik', rec); n++; };
   unitKr().slice().sort((x, y) => x.Urutan - y.Urutan).forEach(k => {
     const v = nl[k.Kode]; if (!v) return;                                     // belum ada nilai di perangkat ini: jangan menyimpulkan apa pun
-    const c = String(v.c || '').trim(), penuh = !isNA(a.ID, k.Kode) && Number(k.NilaiMaks) > 0 && v.n !== '' && v.n !== null && v.n !== undefined && Number(v.n) >= Number(k.NilaiMaks), ok = penuh && !!c, e = ex[k.Kode];
+    const c = String(v.c || '').trim(), penuh = !isNA(a.ID, k.Kode) && Number(k.NilaiMaks) > 0 && v.n !== '' && v.n !== null && v.n !== undefined && Number(v.n) >= Number(k.NilaiMaks), ok = penuh && !!c && !ksBelumDiedit(c), e = ex[k.Kode];
     if (ok) {
       if (!e) kirim({ ID: 'KSA-' + a.ID + '-' + k.Kode, AuditID: a.ID, Kode: k.Kode, Uraian: c, Sumber: 'Otomatis', Nonaktif: '', Oleh: S.user.email, TS: nowIso() }, 'a|' + c);
       else if (e.Nonaktif || String(e.Uraian || '') !== c) kirim(Object.assign({}, e, { Uraian: c, Nonaktif: '' }), 'a|' + c);
@@ -120,3 +120,94 @@ function pbPindahModal() {
   };
 }
 function rsPotongSafe(t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+
+/* ---------- v3.6.0: Catatan kesesuaian dari usulan rubrik (nilai penuh) ----------
+   Saat nilai penuh dan belum ada catatan, checklist menampilkan kotak hijau + tombol "Catatan kesesuaian". Tombol membuka isian berisi USULAN yang disusun dari
+   rubrik nilai penuh: kalimat dipecah menjadi butir yang bisa dipilih (butir yang menyebut IUP/IUPK/IPR/PKP2B/KTT diberi tanda "periksa" dan tidak dipilih bawaan
+   bila tidak menyebut IUJP), diawali kalimat pembuka dan kerangka isian bertanda [isi: …]. Selama masih ada tanda [isi: …], catatan dianggap "usulan belum diedit":
+   tidak masuk Praktik Baik / Lampiran VI. Setelah auditor mengganti semua tanda dengan fakta lapangan, catatan otomatis menjadi kesesuaian (KS-nnn). */
+const KS_POLA_IUP = /\b(IUP(?:K)?(?:\s+OP)?|IPR|PKP2B|KTT|Kepala\s+Teknik\s+Tambang)\b/i;
+function ksBelumDiedit(c) { return /\[isi:/i.test(String(c || '')); }
+function ksRubrikMax(k) {
+  const r = parseRubrik(k.Rubrik), mx = Number(k.NilaiMaks) || 0, ks = Object.keys(r).map(Number).filter(n => !isNaN(n)).sort((x, y) => x - y);
+  const pakai = ks.filter(n => n <= mx).pop(); return pakai === undefined ? '' : String(r[pakai] || '');
+}
+/** Pecah teks rubrik menjadi butir kalimat. */
+function ksPecah(txt) {
+  let t = String(txt || '').replace(/\r/g, '\n').replace(/[ \t]+/g, ' ');
+  t = t.replace(/\s*;\s*/g, ';\n').replace(/\.\s+(?=[A-Z0-9(])/g, '.\n').replace(/\s+(?=(?:[a-z]|\d{1,2})[.)]\s+[A-Za-z])/g, '\n').replace(/:\s+(?=(?:[a-z]|\d{1,2})[.)]\s)/g, ':\n');
+  const out = [];
+  t.split('\n').forEach(s => { s = s.replace(/^\s*(?:[-•*]|(?:[a-z]|\d{1,2})[.)])\s+/, '').replace(/\s+(dan|atau)\s*$/i, '').replace(/[;:]\s*$/, '').trim(); if (s.length >= 8) out.push(s); });
+  return out;
+}
+function ksNormalisasiIujp(s) { return String(s || '').replace(/Pemegang\s+IUP(?:\s*,\s*IUPK)?[^.;:]*?atau\s+IUJP(?:\s*lain)?/gi, 'Perusahaan (IUJP)'); }
+function ksButir(k) {
+  return ksPecah(ksRubrikMax(k)).map(s => { const n = ksNormalisasiIujp(s), peringatan = KS_POLA_IUP.test(n), iujp = /\bIUJP\b/i.test(s); return { teks: n, peringatan, pilih: !peringatan || iujp }; });
+}
+/** Susun usulan (b): kalimat pembuka + butir terpilih + kerangka bukti. */
+function ksSusun(k, butirTerpilih) {
+  const isi = butirTerpilih.map((s, i) => (butirTerpilih.length > 1 ? (i + 1) + '. ' : '') + s.replace(/[.;]\s*$/, '') + '.').join('\n');
+  return 'Berdasarkan hasil verifikasi [isi: dokumen / area / personel yang diperiksa, nomor dan tanggal dokumen, revisi] pada [isi: tanggal dan lokasi audit], diketahui bahwa ' + (butirTerpilih.length ? 'ketentuan ' + k.Kode + ' (' + String(k.Nama || '').trim() + ') telah dipenuhi, yaitu:\n' + isi : 'ketentuan ' + k.Kode + ' (' + String(k.Nama || '').trim() + ') telah dipenuhi: [isi: uraikan fakta yang memenuhi].') + '\nBukti objektif: [isi: referensi bukti, foto, atau hasil wawancara].';
+}
+function ksStatus(k, v) {
+  const a = curAudit(); if (!a || !v || isNA(a.ID, k.Kode) || !(Number(k.NilaiMaks) > 0) || v.n === '' || v.n === undefined || v.n === null || Number(v.n) < Number(k.NilaiMaks)) return '';
+  const c = String(v.c || '').trim(); return !c ? 'kosong' : (ksBelumDiedit(c) ? 'usulan' : 'ok');
+}
+function ksHitung(el) {
+  const a = curAudit(); if (!a) return { kosong: 0, usulan: 0 }; const nl = nilaiOf(a.ID), r = { kosong: 0, usulan: 0 };
+  unitKr().forEach(k => { if (el && String(k.Kode).split('.')[0] !== el) return; const s = ksStatus(k, nl[k.Kode]); if (s === 'kosong') r.kosong++; else if (s === 'usulan') r.usulan++; });
+  return r;
+}
+function ksBoxHtml(k, v, can) {
+  const s = ksStatus(k, v); if (!s) return '';
+  if (s === 'ok') { const e = (S.d.praktik || []).find(x => x.AuditID === curAudit().ID && x.Kode === k.Kode && !x.Nonaktif); return '<div class="muted sm" style="margin-top:8px"><span class="ms sm">check_circle</span> Catatan kesesuaian tercatat' + (e && e.Nomor ? ' sebagai <b>' + esc(e.Nomor) + '</b>' : '') + ' (Praktik baik 5.1.1 dan Lampiran VI).</div>'; }
+  const btn = can ? ' <button class="btn sm ' + (s === 'kosong' ? 'primary' : 'warn') + '" data-k="' + esc(k.Kode) + '" onclick="ksModal(this.dataset.k)"><span class="ms sm">' + (s === 'kosong' ? 'fact_check' : 'edit_note') + '</span>' + (s === 'kosong' ? 'Catatan kesesuaian' : 'Lengkapi catatan') + '</button>' : '';
+  return s === 'kosong'
+    ? '<div class="banner ok" style="margin-top:10px"><span class="ms">task_alt</span><div><b class="sm">Nilai penuh · belum ada catatan kesesuaian</b><span class="sm muted" style="display:block">Tuliskan catatan kesesuaian agar butir ini masuk Praktik baik (5.1.1) dan Lampiran VI. Usulan kalimat disusun dari rubrik.</span>' + btn + '</div></div>'
+    : '<div class="banner warn" style="margin-top:10px"><span class="ms">edit_note</span><div><b class="sm">Usulan belum diedit</b><span class="sm muted" style="display:block">Masih ada tanda [isi: …]. Ganti dengan fakta lapangan; selama belum, catatan ini belum masuk Praktik baik / Lampiran VI.</span>' + btn + '</div></div>';
+}
+function ksModal(kode) {
+  const a = curAudit(), k = krMap()[kode]; if (!a || !k) return;
+  if (!canScore(a.ID, kode)) { toast('Anda tidak dapat mengubah catatan ini (status audit/penugasan).', 'warn'); return; }
+  const cur = nilaiOf(a.ID)[kode] || {}, butir = ksButir(k), ada = String(cur.c || '').trim();
+  const daftar = butir.length ? butir.map((b, i) => '<label class="flex" style="gap:8px;padding:5px 0;align-items:flex-start"><input type="checkbox" class="ksCk" data-i="' + i + '"' + (b.pilih ? ' checked' : '') + ' style="margin-top:4px"><span class="sm">' + esc(b.teks) + (b.peringatan ? ' <span class="chip maj">periksa: menyebut IUP / IUPK / IPR / KTT</span>' : '') + '</span></label>').join('') : '<div class="muted sm">Rubrik nilai penuh untuk butir ini belum tersedia; isi catatan secara manual.</div>';
+  const ov = openModal(mHead('Catatan kesesuaian ' + kode, 'fact_check') + '<div class="m-body"><div class="muted sm"><b>' + esc(k.Nama) + '</b> · nilai ' + (cur.n === undefined ? '-' : cur.n) + ' / ' + k.NilaiMaks + '</div>' +
+    '<div class="card flat" style="background:var(--soft);margin-top:10px"><div class="sec-t">Butir rubrik nilai penuh yang dipakai</div><div class="sm muted">Centang butir yang memang berlaku untuk perusahaan ini. TRIWISNNA adalah IUJP; butir bertanda "periksa" memakai istilah IUP/IUPK dan perlu disesuaikan.</div><div id="ksList">' + daftar + '</div>' + (butir.length ? '<button class="btn sm ghost" id="ksUlang" style="margin-top:6px"><span class="ms sm">refresh</span>Susun ulang usulan dari pilihan</button>' : '') + '</div>' +
+    '<div class="field" style="margin-top:12px"><label class="label" for="ksT">Catatan kesesuaian <span class="muted">(usulan: edit dengan fakta lapangan)</span></label><textarea class="textarea" id="ksT" rows="10" style="min-height:200px"></textarea><div class="sm muted" style="margin-top:4px">Ganti setiap tanda <b>[isi: …]</b> dengan fakta nyata (nomor dokumen, tanggal, hasil observasi atau wawancara). Selama tanda itu masih ada, catatan belum masuk Praktik baik dan Lampiran VI.</div></div></div>' +
+    '<div class="m-foot"><button class="btn ghost" onclick="closeModal()">Batal</button><button class="btn primary" id="ksGo"><span class="ms sm">save</span>Simpan catatan</button></div>');
+  const susun = () => { const pilih = $$('.ksCk', ov).filter(c => c.checked).map(c => butir[Number(c.dataset.i)].teks); return ksSusun(k, pilih); };
+  $('#ksT', ov).value = ada || susun();
+  if ($('#ksUlang', ov)) $('#ksUlang', ov).onclick = async () => { const t = $('#ksT', ov); if (t.value.trim() && !ksBelumDiedit(t.value) && !(await confirmBox('Timpa catatan?', 'Catatan di kotak akan diganti dengan usulan baru dari butir yang dicentang.', 'Susun ulang', 'orange'))) return; t.value = susun(); };
+  $('#ksGo', ov).onclick = () => {
+    const t = $('#ksT', ov).value.trim(); if (!t) { toast('Catatan masih kosong.', 'err'); return; }
+    save('Penilaian', { ID: a.ID + '|' + kode, AuditID: a.ID, Kode: kode, Nilai: cur.n === undefined ? '' : cur.n, Catatan: t, Selesai: cur.s || 0, NA: cur.a ? 1 : 0, AlasanNA: cur.al || '' });
+    closeModal(); afterScore(kode); if (typeof pbAutoSyncSoon === 'function') pbAutoSyncSoon();
+    toast(ksBelumDiedit(t) ? 'Tersimpan sebagai usulan. Lengkapi tanda [isi: …] agar masuk Praktik baik.' : 'Catatan kesesuaian disimpan.', ksBelumDiedit(t) ? 'warn' : 'ok', 5000);
+  };
+}
+
+/* ---------- v2.9.10: Usulan OFI oleh auditor di butir bernilai penuh ----------
+   OFI = usulan perbaikan, BUKAN temuan: Status Closed, tanpa PICA/tenggat, tidak memengaruhi nilai, langsung masuk Lampiran V laporan (Format A dan B). */
+function ofiPenuh(k, v) {
+  const a = curAudit(); if (!a || !v || isNA(a.ID, k.Kode) || !(Number(k.NilaiMaks) > 0)) return false;
+  return v.n !== '' && v.n !== undefined && v.n !== null && Number(v.n) >= Number(k.NilaiMaks);
+}
+function ofiBtnHtml(k, v, can) {
+  const a = curAudit(); if (!a || !can || !canTemuan() || a.Status === 'Disetujui' || !ofiPenuh(k, v)) return '';
+  const n = (S.d.temuan || []).filter(t => t.AuditID === a.ID && t.Kode === k.Kode && t.Kategori === 'OFI').length;
+  return '<div class="flex wrap" style="margin-top:8px;align-items:center;gap:8px"><button class="btn sm ghost" data-k="' + esc(k.Kode) + '" onclick="ofiModal(this.dataset.k)"><span class="ms sm">lightbulb</span>Usulkan OFI</button>' +
+    '<span class="muted sm">' + (n ? n + ' OFI sudah diusulkan pada butir ini · ' : '') + 'Peluang perbaikan untuk butir bernilai penuh; masuk Lampiran V laporan.</span></div>';
+}
+function ofiModal(kode) {
+  const a = curAudit(), k = krMap()[kode]; if (!a || !k) return;
+  const ov = openModal(mHead('Usulkan OFI · ' + kode, 'lightbulb') + '<div class="m-body"><div class="muted sm"><b>' + esc(k.Nama) + '</b></div>' +
+    '<div class="banner info" style="margin-top:10px"><span class="ms">info</span><div class="sm">OFI adalah <b>usulan perbaikan</b>, bukan temuan: tidak ada PICA atau tenggat, tidak mengurangi nilai, dan otomatis masuk <b>Lampiran V</b> laporan.</div></div>' +
+    '<div class="field" style="margin-top:12px"><label class="label" for="ofU">Rekomendasi dan peluang untuk perbaikan *</label><textarea class="textarea" id="ofU" rows="6" placeholder="Contoh: Disarankan agar … sehingga …"></textarea></div></div>' +
+    '<div class="m-foot"><button class="btn ghost" onclick="closeModal()">Batal</button><button class="btn primary" id="ofGo"><span class="ms sm">save</span>Simpan OFI</button></div>');
+  $('#ofGo', ov).onclick = () => {
+    const u = $('#ofU', ov).value.trim(); if (!u) { toast('Rekomendasi wajib diisi.', 'err'); return; }
+    const n = S.d.temuan.filter(t => t.AuditID === a.ID).reduce((m, t) => { const x = /(\d+)$/.exec(String(t.Nomor || '')); return x && +x[1] > m ? +x[1] : m; }, 0) + 1;
+    save('Temuan', { ID: uid(), AuditID: a.ID, Nomor: 'HP-' + String(n).padStart(3, '0'), Kode: kode, Uraian: u, Kategori: 'OFI', Status: 'Closed', Oleh: S.user.email, TS: nowIso(), TglTemuan: todayIso() });
+    closeModal(); afterScore(kode); touch(); toast('OFI dicatat dan akan masuk Lampiran V.', 'ok', 4000);
+  };
+}

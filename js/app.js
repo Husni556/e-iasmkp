@@ -692,21 +692,6 @@ async function downloadLampiran8() {
     toast('Lampiran VIII dibuat: ' + f.baris.length + ' nomor ketidaksesuaian.', 'ok', 5000);
   } catch (e) { toast('Gagal membuat Lampiran VIII: ' + (e.message || e), 'err'); }
 }
-/** Lampiran IX (formulir rekomendasi & peluang perbaikan / OFI) — .docx dibuat di browser dari temuan berkategori OFI. */
-async function downloadLampiran9() {
-  const a = curAudit(); if (!a) return;
-  try {
-    if (!window.JSZip) await loadScript('./js/vendor/jszip.min.js');
-    if (!window.Lampiran9) await loadScript('./js/lampiran9.js');
-    const lead = (S.d.penugasan || []).find(p => p.AuditID === a.ID && p.Peran === 'Lead Auditor');
-    const f = window.Lampiran9.susun({ audit: a, temuan: S.d.temuan, kriteria: S.d.kriteria, elemen: S.d.elemen, users: S.d.users, params: S.d.params, auditor: (lead && lead.Nama) || (S.user && S.user.nama) || '' });
-    if (!f.jumlah) { toast('Belum ada OFI (peluang untuk perbaikan).', 'warn'); return; }
-    const bin = await window.Lampiran9.build(window.JSZip, f);
-    const u = URL.createObjectURL(new Blob([bin], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })), l = document.createElement('a');
-    l.href = u; l.download = 'Lampiran_IX_Formulir_OFI_' + a.Tahun + '.docx'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 3000);
-    toast('Lampiran IX dibuat: ' + f.jumlah + ' OFI dalam ' + f.forms.length + ' formulir.', 'ok', 5000);
-  } catch (e) { toast('Gagal membuat Lampiran IX: ' + (e.message || e), 'err'); }
-}
 /** Lampiran VI (formulir kesesuaian) — .docx dibuat di browser dari sub-sub elemen bernilai penuh. */
 async function downloadLampiran6() {
   const a = curAudit(); if (!a) return;
@@ -874,7 +859,7 @@ function naModal(kode, set) {
 /** Daftar temuan yang sudah dicatat pada satu butir — tampil di Checklist agar nilai ditetapkan dengan gambaran lengkap. */
 function temuanButirHtml(aid, kode) {
   const ts = S.d.temuan.filter(t => t.AuditID === aid && t.Kode === kode); if (!ts.length) return '';
-  return '<div class="detail" style="margin-top:10px;background:var(--soft)"><div class="sm b" style="margin-bottom:6px"><span class="ms sm">warning</span> ' + ts.length + ' temuan pada sub-sub elemen ini</div>' + ts.map(t => '<div class="click" style="padding:6px 0;border-top:1px solid var(--line,#e3e7f0);cursor:pointer" data-id="' + esc(t.ID) + '" onclick="openTemuan(this.dataset.id)"><div class="flex wrap"><span class="chip ' + (KAT[t.Kategori] || 'mute') + '">' + esc(t.Kategori || 'Draft') + '</span><b class="sm">' + esc(nomorT(t)) + '</b><span class="sm muted">' + esc(nLok(t.Lokasi) || 'lokasi belum diisi') + (t.Departemen ? ' · ' + esc(t.Departemen) : '') + '</span></div><div class="sm" style="margin-top:2px">' + esc(String(t.Uraian || '').slice(0, 160)) + (String(t.Uraian || '').length > 160 ? '…' : '') + '</div></div>').join('') + '</div>';
+  return '<div class="detail" style="margin-top:10px;background:var(--soft)"><div class="sm b" style="margin-bottom:6px"><span class="ms sm">warning</span> ' + (ts.filter(t => t.Kategori !== 'OFI').length ? ts.filter(t => t.Kategori !== 'OFI').length + ' temuan' : '') + (ts.some(t => t.Kategori === 'OFI') && ts.some(t => t.Kategori !== 'OFI') ? ' · ' : '') + (ts.some(t => t.Kategori === 'OFI') ? ts.filter(t => t.Kategori === 'OFI').length + ' OFI' : '') + ' pada sub-sub elemen ini</div>' + ts.map(t => '<div class="click" style="padding:6px 0;border-top:1px solid var(--line,#e3e7f0);cursor:pointer" data-id="' + esc(t.ID) + '" onclick="openTemuan(this.dataset.id)"><div class="flex wrap"><span class="chip ' + (KAT[t.Kategori] || 'mute') + '">' + esc(t.Kategori || 'Draft') + '</span><b class="sm">' + esc(nomorT(t)) + '</b><span class="sm muted">' + esc(nLok(t.Lokasi) || 'lokasi belum diisi') + (t.Departemen ? ' · ' + esc(t.Departemen) : '') + '</span></div><div class="sm" style="margin-top:2px">' + esc(String(t.Uraian || '').slice(0, 160)) + (String(t.Uraian || '').length > 160 ? '…' : '') + '</div></div>').join('') + '</div>';
 }
 /** Saran batas skor dari temuan pada butir (saran saja; keputusan akhir tetap Auditor/Lead).
  *  Kritikal & Mayor -> maks setengah nilai maksimum (Kritikal bukan berarti 0: itu penanda potensi fatality) | Minor -> maks (nilai maks - 1). OFI tidak memengaruhi. */
@@ -910,6 +895,8 @@ function rowHtml(k, child) {
     '<div class="flex"><label class="sm muted" for="in-' + esc(k.Kode) + '">Nilai audit</label><input class="input num" id="in-' + esc(k.Kode) + '" style="width:72px;text-align:center;font-weight:700" type="number" inputmode="numeric" min="0" max="' + k.NilaiMaks + '" step="1" value="' + val + '" data-k="' + esc(k.Kode) + '" onchange="typeScore(this)"' + (can ? '' : ' disabled') + ' placeholder="–"></div></div>' + seg +
     rubDet(k, rub, val, can) +
     saranSkorHtml(k, val, can) +
+    ksBoxHtml(k, v, can) +
+    ofiBtnHtml(k, v, can) +
     temuanButirHtml(a.ID, k.Kode) +
     '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn sm ghost" data-k="' + esc(k.Kode) + '" onclick="toggleRow(this.dataset.k)"><span class="ms sm">' + (open ? 'expand_less' : 'edit_note') + '</span>Catatan & bukti' + (note || evidenceOf({ auditId: a.ID, kode: k.Kode }).length ? ' •' : '') + '</button>' +
     (can && val !== '' ? '<button class="btn sm ghost" data-k="' + esc(k.Kode) + '" onclick="resetScore(this.dataset.k)" title="Kembalikan ke belum dinilai"><span class="ms sm">backspace</span>Kosongkan nilai</button>' : '') +
@@ -969,6 +956,7 @@ function paintTicker() {
   const a = curAudit(); if (!a || !$('#ticker')) return; const sk = hitungSkor(a.ID), e = sk.per.find(x => x.kode === S.el), low = e.terisi > 0 && e.persen < 50;
   $('#ticker').innerHTML = '<div><div class="muted sm b" style="text-transform:uppercase">Skor realisasi elemen ' + e.kode + '</div><div class="flex" style="align-items:baseline"><span class="big num">' + e.skor + '</span><span class="muted"> / ' + e.max + ' poin</span><span class="chip ' + (low ? 'maj' : 'info') + '">' + f1(e.persen) + '%</span></div><div class="muted sm">' + e.terisi + ' / ' + e.butir + ' sub-sub elemen terisi</div></div><div class="grow" style="max-width:420px"><div class="flex between sm muted"><span>Pencapaian elemen</span><span>Total SMKP ' + (sk.terisi < sk.butir ? 'sementara ' : '') + '<b class="num" style="color:var(--text)">' + f1(sk.total) + '%</b></span></div><div class="bar tall mt8"><i class="' + (low ? 'f-or' : 'f-navy') + '" style="width:' + Math.min(100, e.persen) + '%"></i></div></div>';
   $('#emptyBtn').textContent = S.onlyEmpty ? 'Tampilkan semua' : 'Filter belum dinilai (' + (e.butir - e.terisi) + ')';
+  const kh = ksHitung(e.kode), kt = ksHitung(''); if (kt.kosong || kt.usulan) $('#ticker').insertAdjacentHTML('beforeend', '<div class="sm" style="margin-top:6px"><span class="chip ok"><span class="ms sm">task_alt</span> Nilai penuh belum ada catatan kesesuaian: ' + kh.kosong + ' di elemen ini · ' + kt.kosong + ' total' + (kt.usulan ? ' · ' + kt.usulan + ' usulan belum diedit' : '') + '</span></div>');
 }
 function pickSub(k) { S.sub = k || ''; paintCl(); const e = document.getElementById('clBody'); if (e) e.scrollIntoView({ block: 'start' }); window.scrollBy(0, -170); }
 function pickEl(k) { S.el = k; S.sub = ''; $$('.elpill').forEach(b => b.classList.toggle('on', b.dataset.e === k)); paintCl(); window.scrollTo({ top: 0 }); }
@@ -1366,8 +1354,7 @@ function rLaporan() {
     const nL9 = (S.d.temuan || []).filter(t => t.AuditID === a.ID && t.Kategori === 'OFI').length;
     h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran VIII — Rekapitulasi ketidaksesuaian</div><div class="sm muted">Satu baris per nomor NC (Kritikal, Mayor, Minor), lengkap dengan deskripsi, kategori, batas waktu perbaikan, dan jumlah temuan per kategori. Dibuat di perangkat ini sebagai berkas .docx; tanda tangan diisi manual setelah dicetak.</div>' +
       '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL8"' + (nL2 ? '' : ' disabled') + '><span class="ms">table_chart</span>Unduh Lampiran VIII (.docx)' + (nL2 ? ' · ' + nL2 + ' nomor NC' : '') + '</button></div></div>';
-    h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran IX — Formulir rekomendasi &amp; peluang perbaikan (OFI)</div><div class="sm muted">Satu formulir per auditor pengusul, berisi OFI (elemen, sub elemen, rekomendasi) dan baris tanda tangan auditor. Dibuat di perangkat ini sebagai berkas .docx; tanda tangan diisi manual setelah dicetak.</div>' +
-      '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL9"' + (nL9 ? '' : ' disabled') + '><span class="ms">lightbulb</span>Unduh Lampiran IX (.docx)' + (nL9 ? ' · ' + nL9 + ' OFI' : '') + '</button></div></div>';
+    h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">OFI — Lampiran V laporan</div><div class="sm muted">OFI (usulan perbaikan dari auditor) tidak punya formulir terpisah: otomatis masuk <b>Lampiran V</b> pada draf laporan. Saat ini ' + nL9 + ' OFI tercatat.</div></div>';
     h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran VI — Formulir kesesuaian</div><div class="sm muted">Satu blok per kesesuaian (KS-nnn): sub / sub-sub elemen bernilai penuh yang punya catatan, ditambah yang diketik manual. Isinya sama dengan bagian 5.1.1 laporan. Periksa narasinya di Word sebelum ditandatangani.</div>' +
             '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL6"><span class="ms">fact_check</span>Unduh Lampiran VI (.docx) · ' + nL6 + ' kesesuaian</button></div></div>';
     h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran VII — Formulir ketidaksesuaian</div><div class="sm muted">Satu formulir per temuan Kritikal/Mayor/Minor (2 halaman), nomor NC dipakai bersama per sub-elemen. Dibuat di perangkat ini sebagai berkas .docx terpisah dari laporan utama; tanda tangan diisi manual setelah dicetak.</div>' +
@@ -1376,7 +1363,6 @@ function rLaporan() {
   el.innerHTML = h;
   const run = async (btn, fn) => { const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin" style="width:16px;height:16px;border-width:2px"></span>Memproses…'; await fn(); btn.innerHTML = old; btn.disabled = false; };
   if ($('#lpL8')) $('#lpL8').onclick = function () { run(this, downloadLampiran8); };
-  if ($('#lpL9')) $('#lpL9').onclick = function () { run(this, downloadLampiran9); };
   if ($('#lpL6')) $('#lpL6').onclick = function () { run(this, downloadLampiran6); };
   if ($('#lpL7')) $('#lpL7').onclick = function () { run(this, downloadLampiran7); };
   const upd = d => { Object.assign(a, d); S.dirty = {}; S.dirty.laporan = true; go('laporan'); snapSoon(); };
