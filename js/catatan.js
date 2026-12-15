@@ -320,22 +320,26 @@ function dikteTempel(root) {
   if (!root || !ctDikteSupport()) return;
   root.querySelectorAll(DIKTE_SEL).forEach(t => {
     if (t.dataset.dikte || t.disabled || t.readOnly) return; t.dataset.dikte = '1';
-    const bar = document.createElement('div'); bar.className = 'dikte-bar';
-    bar.innerHTML = '<button type="button" class="btn ghost sm"><span class="ms sm">mic</span><span class="dk-t">Dikte suara</span></button><span class="muted sm dk-s" aria-live="polite"></span>';
-    t.insertAdjacentElement('afterend', bar);
-    const b = bar.querySelector('button'), tt = bar.querySelector('.dk-t'), st = bar.querySelector('.dk-s');
+    // v2.9.12: ikon mikrofon di pojok kanan atas kolom (hemat ruang); status hanya muncul sebagai satu baris kecil saat ada pesan.
+    const wrap = document.createElement('div'); wrap.className = 'dk-wrap'; t.parentNode.insertBefore(wrap, t); wrap.appendChild(t); t.classList.add('dk-ta');
+    const bar = document.createElement('div'); bar.className = 'dk-st';
+    wrap.insertAdjacentHTML('beforeend', '<button type="button" class="dk-mic" title="Dikte suara" aria-label="Dikte suara"><span class="ms">mic</span></button>');
+    wrap.insertAdjacentElement('afterend', bar);
+    bar.innerHTML = '<span class="muted sm dk-s" aria-live="polite"></span>';
+    const b = wrap.querySelector('.dk-mic'), st = bar.querySelector('.dk-s'), tt = { set textContent(v) { b.setAttribute('aria-label', v); b.title = v; } };
+    const ikon = (rec) => { b.classList.toggle('rec', !!rec); b.querySelector('.ms').textContent = rec ? 'stop' : 'mic'; bar.classList.toggle('on', !!st.textContent); };
     let rec = null, base = '';
     const selesai = (pesan) => {
       if (rec) { try { rec.stop(); } catch (e) { } rec = null; }
-      tt.textContent = 'Dikte suara'; b.classList.remove('primary'); b.classList.add('ghost'); st.textContent = pesan || '';
+      tt.textContent = 'Dikte suara'; st.textContent = pesan || ''; ikon(false);
       t.dispatchEvent(new Event('change', { bubbles: true }));   // memicu penyimpanan (tField) pada kolom detail temuan
     };
     b.onclick = () => {
       if (rec) { selesai('Dikte dihentikan.'); return; }
       base = t.value; if (base && !/\s$/.test(base)) base += ' ';
-      st.textContent = 'Mendengarkan… bicara dalam Bahasa Indonesia.'; tt.textContent = 'Berhenti'; b.classList.remove('ghost'); b.classList.add('primary');
+      st.textContent = 'Mendengarkan… bicara dalam Bahasa Indonesia.'; tt.textContent = 'Berhenti'; ikon(true);
       rec = ctMulaiDikte((fin, interim) => { t.value = base + fin + interim; }, pesan => selesai(pesan));
-      if (!rec) { tt.textContent = 'Dikte suara'; b.classList.remove('primary'); b.classList.add('ghost'); }
+      if (!rec) { tt.textContent = 'Dikte suara'; ikon(false); }
     };
   });
 }

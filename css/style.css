@@ -272,3 +272,12 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
 
 /* v3.1.0 dikte di form temuan */
 .dikte-bar{display:flex;align-items:center;gap:10px;margin:6px 0 2px;flex-wrap:wrap}
+
+/* v2.9.12: dikte di dalam kolom teks */
+.dk-wrap{position:relative;display:block}
+.dk-wrap .dk-ta{padding-right:48px;width:100%}
+.dk-mic{position:absolute;top:2px;right:2px;width:44px;height:44px;border:0;background:transparent;border-radius:10px;color:var(--muted,#64748b);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.dk-mic:hover{background:rgba(37,99,235,.08);color:var(--primary,#2563eb)}
+.dk-mic.rec{color:#dc2626;animation:dkPulse 1.2s infinite}
+@keyframes dkPulse{0%,100%{background:rgba(220,38,38,.10)}50%{background:rgba(220,38,38,.25)}}
+.dk-st{display:none;margin:2px 0 0}.dk-st.on{display:block}

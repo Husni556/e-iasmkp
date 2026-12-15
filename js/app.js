@@ -948,10 +948,38 @@ function paintCl() {
     if (S.sub && s.Kode !== S.sub) return;
     const kids = ks.filter(k => k.Induk === s.Kode), rows = s.Unit ? [s] : kids, vis = S.onlyEmpty ? rows.filter(r => !isNA(a.ID, r.Kode) && nm[r.Kode] === undefined) : rows;
     if (S.onlyEmpty && !vis.length) return;
-    h += '<details class="sub" id="sub-' + esc(s.Kode) + '" open><summary id="sh-' + esc(s.Kode) + '">' + subHead(s) + '<span class="ms">expand_more</span></summary>' + vis.map(r => rowHtml(r, !s.Unit)).join('') + '</details>';
+    h += '<details class="sub" id="sub-' + esc(s.Kode) + '" data-k="' + esc(s.Kode) + '"' + (subOpen(a.ID, s, rows) ? ' open' : '') + '><summary id="sh-' + esc(s.Kode) + '">' + subHead(s) + '<span class="ms">expand_more</span></summary>' + vis.map(r => rowHtml(r, !s.Unit)).join('') + '</details>';
   });
   $('#clBody').innerHTML = h || emptyBox('task_alt', 'Semua sub-sub elemen sudah dinilai', 'Tidak ada sub-sub elemen tersisa pada elemen ini.');
+  subToggleBind();
   paintTicker();
+}
+/* v2.9.12: status buka/ciut sub-elemen diingat. Pilihan manual (panah ▾) disimpan per audit; tanpa pilihan, sub-elemen yang SEMUA butirnya sudah dinilai
+   mulai dalam keadaan ciut dan yang masih ada butir belum dinilai mulai terbuka (ditetapkan sekali per audit per sesi, agar layar tidak loncat saat butir terakhir diisi). */
+function subPref() {
+  if (!S._subPref) { try { S._subPref = JSON.parse(localStorage.getItem('iasmkp_subst') || '{}') || {}; } catch (e) { S._subPref = {}; } }
+  return S._subPref;
+}
+function subPrefSave() { try { localStorage.setItem('iasmkp_subst', JSON.stringify(S._subPref || {})); } catch (e) { } }
+function subOpen(aid, s, rows) {
+  const key = aid + '|' + s.Kode; S.subRender = S.subRender || {}; S.subInit = S.subInit || {};
+  if (S.onlyEmpty || S.sub) return true;                      // filter / pilih satu sub-elemen: selalu tampil terbuka (tidak dicatat sebagai pilihan)
+  const ex = subPref()[key]; let o;
+  if (ex !== undefined) o = !!ex;
+  else {
+    if (S.subInit[key] === undefined) { const nm = nilaiOf(aid); S.subInit[key] = rows.some(r => { const v = nm[r.Kode]; return !isNA(aid, r.Kode) && (!v || v.n === '' || v.n === undefined || v.n === null); }); }
+    o = S.subInit[key];
+  }
+  S.subRender[key] = o; return o;
+}
+function subToggleBind() {
+  const cb = $('#clBody'); if (!cb || cb.dataset.tg) return; cb.dataset.tg = '1';
+  cb.addEventListener('toggle', e => {
+    const dt = e.target; if (!dt || !dt.classList || !dt.classList.contains('sub') || S.onlyEmpty || S.sub) return;
+    const a = curAudit(); if (!a) return; const key = a.ID + '|' + dt.dataset.k;
+    if ((S.subRender || {})[key] === dt.open) return;          // perubahan karena render, bukan klik pengguna
+    subPref()[key] = dt.open ? 1 : 0; S.subRender[key] = dt.open; subPrefSave();
+  }, true);
 }
 function paintTicker() {
   const a = curAudit(); if (!a || !$('#ticker')) return; const sk = hitungSkor(a.ID), e = sk.per.find(x => x.kode === S.el), low = e.terisi > 0 && e.persen < 50;
