@@ -289,6 +289,7 @@ const NAV = [
   ['temuan', 'Temuan (Non-Conform)', 'warning', ['ADMIN', 'LEAD', 'AUDITOR', 'AUDITEE', 'PJO']],
   ['pica', 'Tindak Lanjut PICA', 'task_alt', ['ADMIN', 'LEAD', 'AUDITOR', 'AUDITEE', 'PJO']],
   ['laporan', 'Laporan Audit', 'description', ['ADMIN', 'LEAD', 'AUDITOR', 'PJO']],
+  ['lampiran', 'Lampiran', 'folder_copy', ['ADMIN', 'LEAD', 'AUDITOR', 'PJO']],
   ['ringkasan', 'Ringkasan Audit', 'slideshow', ['ADMIN', 'LEAD', 'AUDITOR', 'PJO']],
   ['master', 'Master Data SMKP', 'database', ['ADMIN', 'LEAD', 'AUDITOR', 'PJO']],
   ['users', 'Manajemen Pengguna', 'manage_accounts', ['ADMIN']]
@@ -298,7 +299,7 @@ function renderNav() {
     '<a data-pg="' + n[0] + '" tabindex="0" role="link"><span class="ms">' + n[2] + '</span><span class="truncate">' + n[1] + '</span>' + (n[0] === 'pica' ? picaBadge() : '') + '</a>').join('');
 }
 function picaBadge() { const n = overduePica().length; return n ? '<span class="badge">' + n + '</span>' : ''; }
-const REND = { dashboard: () => rDashboard(), jadwal: () => rJadwal(), checklist: () => rChecklist(), temuan: () => rTemuan(), pica: () => rPica(), laporan: () => rLaporan(), ringkasan: () => rRingkasan(), master: () => rMaster(), users: () => rUsers() };
+const REND = { dashboard: () => rDashboard(), jadwal: () => rJadwal(), checklist: () => rChecklist(), temuan: () => rTemuan(), pica: () => rPica(), laporan: () => rLaporan(), lampiran: () => rLampiran(), ringkasan: () => rRingkasan(), master: () => rMaster(), users: () => rUsers() };
 
 /** Pindah halaman: tanpa server, tanpa reload. Render hanya bila data berubah (dirty). */
 function go(pg) {
@@ -1340,6 +1341,38 @@ function paintPicaList() {
 
 
 /* ============================== LAPORAN ============================== */
+/* ============================== LAMPIRAN (v2.9.14 / v3.8.1) ============================== */
+/** Daftar semua lampiran laporan: judul, penjelasan, jumlah data, status, dan tombol unduh bila bisa dibuat mandiri. */
+function rLampiran() {
+  const el = $('#page-lampiran'), a = curAudit();
+  let h = '<div class="ph"><div><div class="crumb">Kepdirjen 185.K/37.04/DJB/2019 · Bagian Pelaporan</div><h1>Lampiran</h1><p>' + (a ? esc(a.Nama) : '') + '</p></div></div>';
+  if (!a) { el.innerHTML = h + emptyBox('folder_copy', 'Belum ada audit', 'Pilih audit terlebih dahulu.'); return; }
+  const tm = S.d.temuan.filter(t => t.AuditID === a.ID), cN = counts(a.ID), nNC = cN.Kritikal + cN.Mayor + cN.Minor;
+  const nTem = tm.filter(t => KAT[t.Kategori] && t.Kategori !== 'OFI').length, nOFI = tm.filter(t => t.Kategori === 'OFI').length;
+  const nKS = pbAktif(a.ID).length, sk = hitungSkor(a.ID);
+  const hd = j => S.d.kehadiran.filter(x => x.AuditID === a.ID && x.Jenis === j).length;
+  const pt = j => { const p = pertOf(a.ID, j); return p && p.Tanggal ? p : null; };
+  const L = [
+    { no: 'I', t: 'Formulir penilaian kriteria SMKP', s: 'Hasil penilaian tiap sub-sub elemen beserta catatan auditor. Disusun otomatis di dalam draf laporan.', n: sk.terisi + ' dari ' + sk.butir + ' kriteria dinilai', ok: sk.terisi > 0, kosong: 'Belum ada kriteria yang dinilai.', oto: true },
+    { no: 'II', t: 'Formulir rencana tindak lanjut ketidaksesuaian (PICA)', s: 'Satu baris per ketidaksesuaian: deskripsi, akar permasalahan, tindakan koreksi, penanggung jawab, dan batas waktu.', n: nNC + ' ketidaksesuaian', ok: nNC > 0, kosong: 'Belum ada temuan berkategori Kritikal/Mayor/Minor.', id: 'lpL2', ic: 'assignment', fn: downloadLampiran2 },
+    { no: 'III', t: 'Pertemuan pembukaan dan daftar hadir', s: 'Tanggal, tempat, dan peserta pertemuan pembukaan. Diisi di halaman Laporan; ikut otomatis di draf laporan.', n: hd('Pembukaan') + ' peserta tercatat', ok: !!pt('Pembukaan'), kosong: 'Pertemuan pembukaan belum diisi.', oto: true },
+    { no: 'IV', t: 'Pertemuan penutupan dan daftar hadir', s: 'Tanggal, tempat, dan peserta pertemuan penutupan. Diisi di halaman Laporan; ikut otomatis di draf laporan.', n: hd('Penutupan') + ' peserta tercatat', ok: !!pt('Penutupan'), kosong: 'Pertemuan penutupan belum diisi.', oto: true },
+    { no: 'V', t: 'Temuan ketidaksesuaian dan OFI', s: 'Daftar temuan per sub-elemen dan usulan perbaikan (OFI) dari auditor. Ikut otomatis di draf laporan.', n: nTem + ' temuan · ' + nOFI + ' OFI', ok: nTem + nOFI > 0, kosong: 'Belum ada temuan maupun OFI.', oto: true },
+    { no: 'VI', t: 'Formulir kesesuaian', s: 'Satu blok per kesesuaian (KS-nnn) dari butir bernilai penuh yang punya catatan, ditambah yang diketik manual. Periksa narasinya di Word sebelum ditandatangani.', n: nKS + ' kesesuaian', ok: nKS > 0, kosong: 'Belum ada kesesuaian (catatan pada butir bernilai penuh).', id: 'lpL6', ic: 'fact_check', fn: downloadLampiran6 },
+    { no: 'VII', t: 'Formulir ketidaksesuaian', s: 'Satu formulir per temuan Kritikal/Mayor/Minor (2 halaman); nomor NC dipakai bersama per sub-elemen. Tanda tangan diisi manual setelah dicetak.', n: nTem + ' temuan', ok: nTem > 0, kosong: 'Belum ada temuan berkategori.', id: 'lpL7', ic: 'description', fn: downloadLampiran7 },
+    { no: 'VIII', t: 'Rekapitulasi ketidaksesuaian', s: 'Satu baris per nomor NC (Kritikal, Mayor, Minor): deskripsi, kategori, batas waktu perbaikan, dan jumlah temuan per kategori.', n: nNC + ' nomor NC', ok: nNC > 0, kosong: 'Belum ada ketidaksesuaian berkategori.', id: 'lpL8', ic: 'table_chart', fn: downloadLampiran8 }
+  ];
+  const nDl = L.filter(x => x.id).length;
+  h += '<div class="muted sm" style="margin-bottom:10px">Lampiran bertanda <span class="chip info">otomatis</span> tidak diunduh sendiri: isinya dibuat saat <b>Buat draf laporan</b> di halaman Laporan. ' + nDl + ' lampiran lain bisa diunduh langsung sebagai .docx dari perangkat ini.</div><div class="rowlist">';
+  L.forEach(x => {
+    h += '<div class="card" style="' + (x.ok ? '' : 'opacity:.78') + '"><div class="flex between wrap" style="gap:12px;align-items:flex-start"><div class="flex" style="gap:12px;align-items:flex-start;flex:1;min-width:240px"><div class="chip ' + (x.ok ? 'ok' : 'min') + '" style="min-width:44px;justify-content:center;font-weight:800">' + x.no + '</div><div><div class="b">Lampiran ' + x.no + ' — ' + esc(x.t) + (x.oto ? ' <span class="chip info">otomatis</span>' : '') + '</div><div class="muted sm" style="margin-top:2px">' + esc(x.s) + '</div><div class="sm" style="margin-top:6px"><b>' + esc(x.n) + '</b>' + (x.ok ? '' : ' · <span class="muted">' + esc(x.kosong) + '</span>') + '</div></div></div>' +
+      (x.id ? '<button class="btn primary" id="' + x.id + '"' + (x.ok ? '' : ' disabled') + '><span class="ms">' + x.ic + '</span>Unduh .docx</button>' : '<button class="btn ghost" onclick="go(\'laporan\')"><span class="ms">description</span>Ke halaman Laporan</button>') + '</div></div>';
+  });
+  h += '</div>';
+  el.innerHTML = h;
+  const run = async (btn, fn) => { const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin" style="width:16px;height:16px;border-width:2px"></span>Memproses…'; try { await fn(); } finally { btn.innerHTML = old; btn.disabled = false; } };
+  L.forEach(x => { if (x.id && $('#' + x.id)) $('#' + x.id).onclick = function () { run(this, x.fn); }; });
+}
 const roLap = a => !a || a.Status === 'Disetujui' || !isR('LEAD', 'ADMIN');
 function pertOf(aid, jenis) { return S.d.pertemuan.find(p => p.AuditID === aid && p.Jenis === jenis); }
 function rLaporan() {
@@ -1394,27 +1427,9 @@ function rLaporan() {
     '<div class="card"><div class="sec-t">Pertemuan & daftar hadir (Lampiran III–IV)</div><div class="rowlist">' + pm('Pembukaan') + pm('Penutupan') + '</div></div></div>' +
     '<div class="card mt16" style="margin-top:12px"><div class="flex between"><div class="sec-t" style="margin:0">Respon perusahaan terhadap pelaksanaan audit (Lampiran VI)</div>' + (isR('LEAD', 'ADMIN', 'AUDITEE') && a.Status !== 'Disetujui' ? '<button class="btn sm primary" onclick="responModal()"><span class="ms sm">add</span>Tambah</button>' : '') + '</div><div class="rowlist mt8" style="margin-top:8px">' +
     (rs.length ? rs.map(x => '<div class="card flat" style="background:var(--soft)"><div class="sm">' + esc(x.Uraian) + '</div><div class="muted sm mt8" style="margin-top:4px">' + esc(x.Oleh) + ' · ' + fmtD(x.TS) + '</div></div>').join('') : '<div class="muted sm">Belum ada respon.</div>') + '</div></div>';
-  if (!isR('AUDITEE')) {
-    const nL6 = pbAktif(a.ID).length;
-    const nL7 = (S.d.temuan || []).filter(t => t.AuditID === a.ID && KAT[t.Kategori] && t.Kategori !== 'OFI').length;
-    const cN = counts(a.ID), nL2 = cN.Kritikal + cN.Mayor + cN.Minor;
-    const nL9 = (S.d.temuan || []).filter(t => t.AuditID === a.ID && t.Kategori === 'OFI').length;
-    h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran II — Formulir rencana tindak lanjut (PICA)</div><div class="sm muted">Satu baris per ketidaksesuaian: deskripsi, akar permasalahan, tindakan koreksi, penanggung jawab, dan batas waktu, diambil dari data Temuan dan Tindak Lanjut PICA.</div>' +
-      '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL2"' + (nL2 ? '' : ' disabled') + '><span class="ms">assignment</span>Unduh Lampiran II (.docx) · ' + nL2 + ' ketidaksesuaian</button></div></div>';
-    h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran VIII — Rekapitulasi ketidaksesuaian</div><div class="sm muted">Satu baris per nomor NC (Kritikal, Mayor, Minor), lengkap dengan deskripsi, kategori, batas waktu perbaikan, dan jumlah temuan per kategori. Dibuat di perangkat ini sebagai berkas .docx; tanda tangan diisi manual setelah dicetak.</div>' +
-      '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL8"' + (nL2 ? '' : ' disabled') + '><span class="ms">table_chart</span>Unduh Lampiran VIII (.docx)' + (nL2 ? ' · ' + nL2 + ' nomor NC' : '') + '</button></div></div>';
-    h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">OFI — Lampiran V laporan</div><div class="sm muted">OFI (usulan perbaikan dari auditor) tidak punya formulir terpisah: otomatis masuk <b>Lampiran V</b> pada draf laporan. Saat ini ' + nL9 + ' OFI tercatat.</div></div>';
-    h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran VI — Formulir kesesuaian</div><div class="sm muted">Satu blok per kesesuaian (KS-nnn): sub / sub-sub elemen bernilai penuh yang punya catatan, ditambah yang diketik manual. Isinya sama dengan bagian 5.1.1 laporan. Periksa narasinya di Word sebelum ditandatangani.</div>' +
-            '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL6"><span class="ms">fact_check</span>Unduh Lampiran VI (.docx) · ' + nL6 + ' kesesuaian</button></div></div>';
-    h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran VII — Formulir ketidaksesuaian</div><div class="sm muted">Satu formulir per temuan Kritikal/Mayor/Minor (2 halaman), nomor NC dipakai bersama per sub-elemen. Dibuat di perangkat ini sebagai berkas .docx terpisah dari laporan utama; tanda tangan diisi manual setelah dicetak.</div>' +
-      '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL7"' + (nL7 ? '' : ' disabled') + '><span class="ms">description</span>Unduh Lampiran VII (.docx)' + (nL7 ? ' · ' + nL7 + ' temuan' : '') + '</button></div></div>';
-  }
+  h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran laporan</div><div class="sm muted">Semua lampiran (I–VIII) kini punya halaman sendiri: lengkap dengan status, jumlah data, dan tombol unduh.</div><div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" onclick="go(\'lampiran\')"><span class="ms">folder_copy</span>Buka menu Lampiran</button></div></div>';
   el.innerHTML = h;
   const run = async (btn, fn) => { const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin" style="width:16px;height:16px;border-width:2px"></span>Memproses…'; await fn(); btn.innerHTML = old; btn.disabled = false; };
-  if ($('#lpL2')) $('#lpL2').onclick = function () { run(this, downloadLampiran2); };
-  if ($('#lpL8')) $('#lpL8').onclick = function () { run(this, downloadLampiran8); };
-  if ($('#lpL6')) $('#lpL6').onclick = function () { run(this, downloadLampiran6); };
-  if ($('#lpL7')) $('#lpL7').onclick = function () { run(this, downloadLampiran7); };
   const upd = d => { Object.assign(a, d); S.dirty = {}; S.dirty.laporan = true; go('laporan'); snapSoon(); };
   if (canGen) $('#lpGen').onclick = function () { run(this, async () => { const fm = ($('#lpFmt') && $('#lpFmt').value) || 'A'; if (fm === 'B' && !tplOkB) { toast('Template Format B belum diunggah. Admin: unggah dulu di kartu Dokumen laporan.', 'warn', 6000); return; } const r = await api('generateReport', { auditId: a.ID, format: fm }); if (r.success) { await resync(true); toast('Draf ' + r.data.nomor + ' dibuat.' + ((r.data.peringatan || [])[0] ? ' ' + r.data.peringatan[0] : ''), (r.data.peringatan || []).length ? 'warn' : 'ok', 6000); } else toast(r.message, 'err', 6000); }); };
   if (canTerbit) $('#lpTerbit').onclick = function () { const b = this;
