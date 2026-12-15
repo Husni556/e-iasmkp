@@ -678,6 +678,22 @@ async function downloadFormulir() {
     toast('Formulir Excel diunduh', 'ok');
   } catch (e) { toast('Gagal membuat formulir: ' + e.message, 'err'); }
 }
+/** Lampiran II (formulir rencana tindak lanjut / PICA) — .docx dibuat di browser dari temuan Kritikal/Mayor/Minor + rencana PICA. */
+async function downloadLampiran2() {
+  const a = curAudit(); if (!a) return;
+  try {
+    if (!window.JSZip) await loadScript('./js/vendor/jszip.min.js');
+    if (!window.NC) await loadScript('./js/nc.js');
+    if (!window.Lampiran2) await loadScript('./js/lampiran2.js');
+    const f = window.Lampiran2.susun({ audit: a, temuan: S.d.temuan, pica: S.d.pica, params: S.d.params });
+    if (!f.baris.length) { toast('Belum ada ketidaksesuaian berkategori Kritikal/Mayor/Minor.', 'warn'); return; }
+    const bin = await window.Lampiran2.build(window.JSZip, f);
+    const u = URL.createObjectURL(new Blob([bin], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })), l = document.createElement('a');
+    l.href = u; l.download = 'Lampiran_II_Rencana_Tindak_Lanjut_' + a.Tahun + '.docx'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 3000);
+    const tanpa = f.baris.filter(b => !b.aksi.length).length;
+    toast('Lampiran II dibuat: ' + f.baris.length + ' ketidaksesuaian' + (tanpa ? ' (' + tanpa + ' belum punya rencana PICA)' : '') + '.', tanpa ? 'warn' : 'ok', 6000);
+  } catch (e) { toast('Gagal membuat Lampiran II: ' + (e.message || e), 'err'); }
+}
 /** Lampiran VIII (rekapitulasi ketidaksesuaian) — .docx dibuat di browser dari temuan Kritikal/Mayor/Minor. */
 async function downloadLampiran8() {
   const a = curAudit(); if (!a) return;
@@ -1383,6 +1399,8 @@ function rLaporan() {
     const nL7 = (S.d.temuan || []).filter(t => t.AuditID === a.ID && KAT[t.Kategori] && t.Kategori !== 'OFI').length;
     const cN = counts(a.ID), nL2 = cN.Kritikal + cN.Mayor + cN.Minor;
     const nL9 = (S.d.temuan || []).filter(t => t.AuditID === a.ID && t.Kategori === 'OFI').length;
+    h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran II — Formulir rencana tindak lanjut (PICA)</div><div class="sm muted">Satu baris per ketidaksesuaian: deskripsi, akar permasalahan, tindakan koreksi, penanggung jawab, dan batas waktu, diambil dari data Temuan dan Tindak Lanjut PICA.</div>' +
+      '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL2"' + (nL2 ? '' : ' disabled') + '><span class="ms">assignment</span>Unduh Lampiran II (.docx) · ' + nL2 + ' ketidaksesuaian</button></div></div>';
     h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">Lampiran VIII — Rekapitulasi ketidaksesuaian</div><div class="sm muted">Satu baris per nomor NC (Kritikal, Mayor, Minor), lengkap dengan deskripsi, kategori, batas waktu perbaikan, dan jumlah temuan per kategori. Dibuat di perangkat ini sebagai berkas .docx; tanda tangan diisi manual setelah dicetak.</div>' +
       '<div class="flex wrap mt8" style="margin-top:10px"><button class="btn primary" id="lpL8"' + (nL2 ? '' : ' disabled') + '><span class="ms">table_chart</span>Unduh Lampiran VIII (.docx)' + (nL2 ? ' · ' + nL2 + ' nomor NC' : '') + '</button></div></div>';
     h += '<div class="card mt16" style="margin-top:12px"><div class="sec-t">OFI — Lampiran V laporan</div><div class="sm muted">OFI (usulan perbaikan dari auditor) tidak punya formulir terpisah: otomatis masuk <b>Lampiran V</b> pada draf laporan. Saat ini ' + nL9 + ' OFI tercatat.</div></div>';
@@ -1393,6 +1411,7 @@ function rLaporan() {
   }
   el.innerHTML = h;
   const run = async (btn, fn) => { const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin" style="width:16px;height:16px;border-width:2px"></span>Memproses…'; await fn(); btn.innerHTML = old; btn.disabled = false; };
+  if ($('#lpL2')) $('#lpL2').onclick = function () { run(this, downloadLampiran2); };
   if ($('#lpL8')) $('#lpL8').onclick = function () { run(this, downloadLampiran8); };
   if ($('#lpL6')) $('#lpL6').onclick = function () { run(this, downloadLampiran6); };
   if ($('#lpL7')) $('#lpL7').onclick = function () { run(this, downloadLampiran7); };
